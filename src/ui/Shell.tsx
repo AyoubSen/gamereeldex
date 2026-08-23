@@ -18,11 +18,11 @@ import { Spinner, cx } from './primitives'
 
 type Tab = 'deck' | 'library' | 'foryou' | 'you'
 
-const TABS: { key: Tab; label: string; glyph: string }[] = [
-  { key: 'deck', label: 'Deck', glyph: '▤' },
-  { key: 'library', label: 'Library', glyph: '▦' },
-  { key: 'foryou', label: 'For you', glyph: '✦' },
-  { key: 'you', label: 'You', glyph: '◉' },
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'deck', label: 'Deck' },
+  { key: 'library', label: 'Library' },
+  { key: 'foryou', label: 'For you' },
+  { key: 'you', label: 'You' },
 ]
 
 export function Shell() {
@@ -99,7 +99,7 @@ export function Shell() {
               )}
             >
               <span aria-hidden="true" className="text-base leading-none">
-                {t.glyph}
+                <TabIcon tab={t.key} />
               </span>
               {t.label}
             </button>
@@ -107,5 +107,46 @@ export function Shell() {
         </div>
       </nav>
     </div>
+  )
+}
+
+function TabIcon({ tab }: { tab: Tab }) {
+  const common = {
+    width: 20,
+    height: 20,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.8,
+    strokeLinecap: 'square' as const,
+    strokeLinejoin: 'miter' as const,
+  }
+
+  if (tab === 'deck') {
+    return (
+      <svg {...common}>
+        <path d="M5 5h14v14H5zM8 2h13v14" />
+      </svg>
+    )
+  }
+  if (tab === 'library') {
+    return (
+      <svg {...common}>
+        <path d="M4 4h6v7H4zM14 4h6v7h-6zM4 15h6v5H4zM14 15h6v5h-6z" />
+      </svg>
+    )
+  }
+  if (tab === 'foryou') {
+    return (
+      <svg {...common}>
+        <path d="m12 2 1.7 6.3L20 10l-6.3 1.7L12 18l-1.7-6.3L4 10l6.3-1.7L12 2Z" />
+      </svg>
+    )
+  }
+  return (
+    <svg {...common}>
+      <circle cx="12" cy="8" r="3" />
+      <path d="M5 21c.8-4.2 3.1-6 7-6s6.2 1.8 7 6" />
+    </svg>
   )
 }

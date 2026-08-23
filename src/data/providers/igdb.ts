@@ -4,6 +4,17 @@ import { normalizeMany, parseIgdbId, type IgdbGameRow } from '../igdb/normalize'
 import { platformIdsForFamilies } from '../igdb/platforms'
 import type { CatalogProvider, DiscoveryRequest, Page, ProbeRequest } from './types'
 
+const PLATFORM_FAMILIES = [
+  'nintendo-home',
+  'nintendo-handheld',
+  'playstation',
+  'xbox',
+  'sega',
+  'pc',
+  'mobile',
+  'arcade',
+] as const
+
 const PAGE_SIZE = 40
 const MAX_OFFSET = 5_000
 
@@ -92,12 +103,17 @@ export const igdbProvider: CatalogProvider = {
 
   async getProbe(req: ProbeRequest): Promise<Game | undefined> {
     const platformIds = platformIdsForFamilies(req.platforms ?? [])
+    const excludePlatformIds =
+      req.platforms?.length === 1
+        ? platformIdsForFamilies(PLATFORM_FAMILIES.filter((family) => family !== req.platforms![0]))
+        : []
     const response = await gatewayGet<IgdbGameRow[]>(
       '/v1/games/probe',
       {
         yearFrom: req.yearFrom,
         yearTo: req.yearTo,
         platformIds: platformIds.length ? platformIds.join(',') : undefined,
+        excludePlatformIds: excludePlatformIds.length ? excludePlatformIds.join(',') : undefined,
         minRatingCount: req.minRatingCount,
         offset: req.rank ?? 0,
         limit: 1,

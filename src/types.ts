@@ -9,9 +9,8 @@
  * What the deck asks is "have you played this?", so the answers are about
  * recognition, not opinion.
  *
- * `unsure` is the honest answer to "the name rings a bell" and is worth keeping
- * distinct — treating it as a no would teach the model that a whole era is
- * unfamiliar when in fact it is half-remembered.
+ * `unsure` is the honest answer when someone cannot confidently remember
+ * whether they played it. It carries no fitting signal until corrected.
  */
 export type GameStatus = 'unresolved' | 'played' | 'not_played' | 'backlog' | 'unsure'
 
@@ -142,7 +141,7 @@ export const NEUTRAL_VIEWER: Viewer = {
 /** One answered probe from the calibration round. */
 export interface CalibrationAnswer {
   game: Game
-  /** Skipped probes carry no signal either way — not the same as a "no". */
+  /** Unsure probes carry no signal either way — not the same as a "no". */
   played: boolean | null
 }
 

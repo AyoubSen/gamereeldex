@@ -20,8 +20,8 @@
   --color-ink-800: #181c22;
   --color-ink-700: #232830;
   --color-ink-600: #333944;
-  --color-ink-500: #4a515f;
-  --color-ink-400: #6c7482;
+  --color-ink-500: #777f8d;
+  --color-ink-400: #858d9a;
   --color-ink-300: #99a1ae;
   --color-ink-200: #c5cad3;
   --color-ink-100: #e8ebef;
@@ -34,7 +34,8 @@
   --color-played: #7cf03d;
   --color-backlog: #5aa9ff;
   --color-unsure: #8b90a0;
-  --color-skip: #ff5c5c;
+  --color-never: #c58ad8;
+  --color-danger: #ff6b6b;
 
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
@@ -170,12 +171,24 @@ img {
 
 .deck-stack {
   min-height: 0;
-  flex: 1 1 0%;
+  flex: 1 1 auto;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  max-height: min(640px, calc((100vw - 2rem) * 4 / 3));
+  align-self: center;
+}
+
+.deck-card-live {
+  touch-action: none;
 }
 
 @media (max-height: 520px) and (orientation: landscape) {
   .deck-stack {
     min-height: 280px;
+  }
+
+  .deck-card-live {
+    touch-action: pan-y;
   }
 }
 

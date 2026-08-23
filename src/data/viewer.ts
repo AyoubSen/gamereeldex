@@ -158,12 +158,11 @@ export function depthAffinity(obscurity: number, depth: number): number {
 /**
  * Fit a viewer from the calibration round.
  *
- * Era is a straight vote: every game they recognise says "I was around
+ * Era is a straight vote: every game they played says "I was around
  * PEAK_AGE when this came out". A *negative* on a famous game older than the
- * running estimate votes the other way — not recognising Ocarina of Time is
- * real evidence you were not a Nintendo child in 1998 — but only weighted by
- * fame, because failing to recognise something obscure is not evidence of
- * anything.
+ * running estimate votes the other way. Never playing a famous older game is
+ * weak evidence that it predates their active window, weighted by fame so an
+ * obscure miss cannot move the estimate much.
  *
  * The asymmetry is deliberate and one-directional: "yes" is strong evidence,
  * "no" is weak evidence, and "skipped" is none.
@@ -205,7 +204,7 @@ export function fitViewer(answers: CalibrationAnswer[]): Viewer {
   // Averaging obscurity over the "yes" answers drags a deep player down, because
   // a calibration round is mostly famous games and they say yes to nearly all
   // of them. What actually locates the frontier is the bracket: the most obscure
-  // thing they recognised, against the least obscure thing they did not.
+  // thing they played, against the least obscure thing they did not.
   let floor = 0
   let cap = 1
   for (const a of answered) {
@@ -220,7 +219,7 @@ export function fitViewer(answers: CalibrationAnswer[]): Viewer {
   }
   const depth = clamp01(inverseCeiling((floor + Math.min(cap, floor + 0.35)) / 2))
 
-  /* ---- platforms: whichever families their "yes" answers cluster on */
+  /* ---- platforms: whichever families their played answers cluster on */
   const platformHits = new Map<PlatformFamily, number>()
   const platformSeen = new Map<PlatformFamily, number>()
   for (const a of answered) {

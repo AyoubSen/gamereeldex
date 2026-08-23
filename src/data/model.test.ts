@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { CalibrationAnswer, Game, GameStatus, PlatformFamily, Viewer } from '../types'
+import type {
+  CalibrationAnswer,
+  Game,
+  GameStatus,
+  PlatformFamily,
+  Recommendation,
+  Viewer,
+} from '../types'
 import {
   CURRENT_YEAR,
   PEAK_AGE,
@@ -14,7 +21,7 @@ import {
 } from './viewer'
 import { EXPLORE_EVERY, diversityPenalty, rankDeck, recognitionScore, withExploration } from './ranking'
 import { withFranchiseOrder } from './franchise'
-import { MIN_PLAYED_FOR_RECS, recommend } from './recommend'
+import { MIN_PLAYED_FOR_RECS, buildRails, recommend } from './recommend'
 import { buildProfile } from './profile'
 
 /**
@@ -601,6 +608,25 @@ describe('recommend', () => {
     expect(recs.every((r) => statuses[r.game.id] === undefined)).toBe(true)
   })
 
+  it('never returns a dismissed recommendation', () => {
+    const liked = Array.from({ length: 8 }, (_, i) => game({ id: `p${i}`, themes: ['Horror'] }))
+    const statuses = played(liked)
+    const pool = [
+      ...liked,
+      game({ id: 'dismissed', themes: ['Horror'] }),
+      game({ id: 'kept', themes: ['Horror'] }),
+    ]
+    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [])
+    const recs = recommend({
+      profile,
+      pool,
+      statuses,
+      dismissedRecommendationIds: ['dismissed'],
+    })
+    expect(recs.some((r) => r.game.id === 'dismissed')).toBe(false)
+    expect(recs.some((r) => r.game.id === 'kept')).toBe(true)
+  })
+
   it('gives every recommendation a reason, and at most two', () => {
     const liked = Array.from({ length: 8 }, (_, i) =>
       game({ id: `p${i}`, themes: ['Horror'], developer: 'FromSoft' }),
@@ -614,6 +640,23 @@ describe('recommend', () => {
       expect(r.reasons.length).toBeGreaterThan(0)
       expect(r.reasons.length).toBeLessThanOrEqual(2)
     }
+  })
+
+  it('explains reach-only recommendations and drops unexplained positives', () => {
+    const liked = Array.from({ length: 8 }, (_, i) =>
+      game({ id: `p${i}`, themes: ['Horror'], genres: ['Adventure'], rating: 90 }),
+    )
+    const statuses = played(liked)
+    const pool = [
+      ...liked,
+      game({ id: 'reachable', themes: ['Sport'], genres: ['Sport'], rating: 0, popularity: 60 }),
+      game({ id: 'weak', themes: ['Sport'], genres: ['Sport'], rating: 0, popularity: 20 }),
+    ]
+    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [])
+    const recs = recommend({ profile, pool, statuses })
+    expect(recs.find((r) => r.game.id === 'reachable')?.reasons).toEqual(['Widely played'])
+    expect(recs.some((r) => r.game.id === 'weak')).toBe(false)
+    expect(recs.every((r) => r.score <= 0 || r.reasons.length > 0)).toBe(true)
   })
 
   it('is deterministic', () => {
@@ -639,6 +682,50 @@ describe('recommend', () => {
     const rankOf = (id: string) => recs.findIndex((r) => r.game.id === id)
     expect(rankOf('taste')).toBeGreaterThanOrEqual(0)
     expect(rankOf('taste')).toBeLessThan(rankOf('famous') === -1 ? Infinity : rankOf('famous'))
+  })
+})
+
+describe('buildRails', () => {
+  const recommendation = (g: Game, score: number): Recommendation => ({
+    game: g,
+    score,
+    reasons: ['Test signal'],
+  })
+
+  it('reserves the strongest era candidates before filling For You', () => {
+    const playedGames = Array.from({ length: 5 }, (_, i) =>
+      game({ id: `played-era-${i}`, year: CURRENT_YEAR - 2, popularity: 60 }),
+    )
+    const statuses = Object.fromEntries(playedGames.map((g) => [g.id, 'played' as GameStatus]))
+    const profile = buildProfile(
+      Object.fromEntries(playedGames.map((g) => [g.id, g])),
+      statuses,
+      [],
+    )
+    const era = Array.from({ length: 3 }, (_, i) =>
+      recommendation(game({ id: `era-${i}`, year: CURRENT_YEAR - 10, popularity: 60 }), 100 - i),
+    )
+    const general = Array.from({ length: 12 }, (_, i) =>
+      recommendation(game({ id: `general-${i}`, year: CURRENT_YEAR - 2, popularity: 60 }), 80 - i),
+    )
+
+    const rails = buildRails([...era, ...general], viewer({ birthYear: 0, depth: 0.6 }), profile)
+    const eraRail = rails.find((rail) => rail.id === 'eras')
+    const strongest = rails.find((rail) => rail.id === 'strongest')
+    expect(eraRail?.items.map((item) => item.game.id)).toEqual(['era-0', 'era-1', 'era-2'])
+    expect(strongest?.items).toHaveLength(12)
+    expect(strongest?.items.some((item) => item.game.id.startsWith('era-'))).toBe(false)
+  })
+
+  it('uses viewer age rather than a fixed game-age cutoff for the era rail', () => {
+    const beforeExposure = Array.from({ length: 3 }, (_, i) =>
+      recommendation(game({ id: `young-era-${i}`, year: CURRENT_YEAR - 10 }), 50 - i),
+    )
+    const rails = buildRails(
+      beforeExposure,
+      viewer({ birthYear: CURRENT_YEAR - 16, depth: 0.6 }),
+    )
+    expect(rails.find((rail) => rail.id === 'eras')?.items).toHaveLength(3)
   })
 })
 

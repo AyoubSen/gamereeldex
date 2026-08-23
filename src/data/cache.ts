@@ -120,7 +120,7 @@ interface ProbeCache {
   probes: Game[]
 }
 
-const PROBE_VERSION = 2
+const PROBE_VERSION = 3
 
 /** Probes describe the shape of the medium's history; they need not be fresh. */
 export const PROBE_TTL_MS = 1000 * 60 * 60 * 24 * 30

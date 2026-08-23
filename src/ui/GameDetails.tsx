@@ -1,0 +1,148 @@
+import type { Game, GameStatus } from '../types'
+import { Cover } from './Cover'
+import { Button, Chip, Dialog, StatusChip } from './primitives'
+import { STATUS_META, platformSummary, yearLabel } from './theme'
+
+const STATUSES: Exclude<GameStatus, 'unresolved'>[] = [
+  'played',
+  'backlog',
+  'not_played',
+  'unsure',
+]
+
+export function GameDetails({
+  game,
+  status = 'unresolved',
+  open,
+  onClose,
+  onAnswer,
+  onDismiss,
+}: {
+  game: Game | null
+  status?: GameStatus
+  open: boolean
+  onClose: () => void
+  onAnswer: (gameId: string, status: GameStatus) => void
+  onDismiss?: (gameId: string) => void
+}) {
+  if (!game) return null
+
+  const choose = (next: GameStatus) => {
+    onAnswer(game.id, next)
+    onClose()
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={game.name}
+      footer={
+        <div className="space-y-3">
+          <p className="font-mono text-[11px] tracking-wide text-ink-400 uppercase">Set status</p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {STATUSES.map((next) => {
+              const meta = STATUS_META[next]
+              return (
+                <button
+                  key={next}
+                  type="button"
+                  aria-pressed={status === next}
+                  onClick={() => choose(next)}
+                  className="clip-btn min-h-11 border px-2 text-xs font-bold transition-colors"
+                  style={{
+                    color: meta.color,
+                    borderColor: `color-mix(in srgb, ${meta.color} ${status === next ? 70 : 35}%, transparent)`,
+                    background: `color-mix(in srgb, ${meta.color} ${status === next ? 18 : 7}%, transparent)`,
+                  }}
+                >
+                  {meta.short}
+                </button>
+              )
+            })}
+          </div>
+          <div className="flex flex-wrap justify-between gap-2">
+            {status !== 'unresolved' ? (
+              <Button variant="ghost" onClick={() => choose('unresolved')}>
+                Return to deck
+              </Button>
+            ) : (
+              <span />
+            )}
+            {onDismiss && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  onDismiss(game.id)
+                  onClose()
+                }}
+              >
+                Dismiss suggestion
+              </Button>
+            )}
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        <div className="clip-card-sm relative mx-auto aspect-[3/4] w-full max-w-64 overflow-hidden border border-ink-700 bg-ink-950">
+          <Cover game={game} priority className="absolute inset-0 h-full w-full" sizes="256px" />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Chip>{yearLabel(game)}</Chip>
+          {status !== 'unresolved' && <StatusChip status={status} />}
+          {game.rating > 0 && <Chip tone="muted">{Math.round(game.rating)}/100</Chip>}
+        </div>
+
+        {game.summary ? (
+          <p className="text-sm leading-relaxed text-ink-200">{game.summary}</p>
+        ) : (
+          <p className="text-sm text-ink-400">No summary is available for this game.</p>
+        )}
+
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+          {game.platformLabels.length > 0 && (
+            <>
+              <dt className="font-mono text-xs text-ink-400 uppercase">Platforms</dt>
+              <dd>{platformSummary(game)}</dd>
+            </>
+          )}
+          {game.developer && (
+            <>
+              <dt className="font-mono text-xs text-ink-400 uppercase">Developer</dt>
+              <dd>{game.developer}</dd>
+            </>
+          )}
+          {game.publisher && (
+            <>
+              <dt className="font-mono text-xs text-ink-400 uppercase">Publisher</dt>
+              <dd>{game.publisher}</dd>
+            </>
+          )}
+        </dl>
+
+        {(game.themes.length > 0 || game.genres.length > 0) && (
+          <div className="flex flex-wrap gap-2">
+            {[...game.themes, ...game.genres].slice(0, 8).map((tag) => (
+              <Chip key={tag} tone="muted">
+                {tag}
+              </Chip>
+            ))}
+          </div>
+        )}
+
+        {game.slug && game.source === 'igdb' && (
+          <a
+            href={`https://www.igdb.com/games/${game.slug}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-accent-500 underline underline-offset-4"
+          >
+            View on IGDB
+          </a>
+        )}
+      </div>
+    </Dialog>
+  )
+}

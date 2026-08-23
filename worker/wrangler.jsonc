@@ -4,6 +4,9 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-08-22",
   "keep_vars": true,
+  "vars": {
+    "ALLOWED_ORIGINS": "https://gamereeldex.vercel.app,https://gamereel.vercel.app,http://localhost:5173"
+  },
   "observability": {
     "enabled": true
   }

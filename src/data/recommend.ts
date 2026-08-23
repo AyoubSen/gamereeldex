@@ -29,6 +29,7 @@ export interface RecommendOptions {
   profile: TasteProfile
   pool: Game[]
   statuses: Record<string, GameStatus>
+  dismissedRecommendationIds?: readonly string[] | ReadonlySet<string>
   viewer?: Viewer
   /** Games surfaced by IGDB's `similar_games` — scored, not trusted. */
   seeded?: Set<string>
@@ -40,11 +41,13 @@ export function recommend(opts: RecommendOptions): Recommendation[] {
 
   const vectors = tasteVectors(profile, pool)
   const excludedFranchises = answeredFranchises(pool, statuses)
+  const dismissed = new Set(opts.dismissedRecommendationIds ?? [])
 
   const out: Recommendation[] = []
 
   for (const game of pool) {
     if ((statuses[game.id] ?? 'unresolved') !== 'unresolved') continue
+    if (dismissed.has(game.id)) continue
 
     // Whole-franchise exclusion, not just the answered entry. Recommending
     // Portal 2 to someone who played Portal is a reminder, not a
@@ -75,6 +78,7 @@ function scoreCandidate(
   wasSeeded: boolean,
 ): Recommendation {
   let score = 0
+  let eraFit = 0
   const reasons: string[] = []
 
   /* ---- themes: the main signal */
@@ -141,7 +145,8 @@ function scoreCandidate(
   // what the deck cares about — but it is a poor reason to think they would not
   // enjoy it, which is what this page is for.
   if (hasSignal(viewer)) {
-    score += eraAffinity(game.year, viewer.birthYear, fameOf(game)) * 0.5 * viewer.confidence
+    eraFit = eraAffinity(game.year, viewer.birthYear, fameOf(game)) * 0.5 * viewer.confidence
+    score += eraFit
 
     /* ---- depth, inverted */
     //
@@ -180,6 +185,20 @@ function scoreCandidate(
   // has played them, including the people whose ratings they carry.
   if (!game.year || game.year > CURRENT_YEAR) score -= 25
 
+  // A small popularity or era term can make an otherwise unrelated candidate
+  // positive. Only keep it when that signal supports an honest explanation.
+  if (score > 0 && !reasons.length) {
+    if (game.rating >= 80 && game.rating > profile.averageRating) {
+      reasons.push('Rated above your played average')
+    } else if (game.popularity >= 55) {
+      reasons.push('Widely played')
+    } else if (eraFit > 0) {
+      reasons.push('From an era that fits your history')
+    } else {
+      score = 0
+    }
+  }
+
   return { game, score, reasons: reasons.slice(0, 2) }
 }
 
@@ -200,24 +219,72 @@ export interface Rail {
  * a "safe bets" rail for a deep player is insulting — they have played all of
  * them. A rail that cannot be filled honestly is not shown.
  */
-export function buildRails(recs: Recommendation[], viewer?: Viewer): Rail[] {
+export function buildRails(
+  recs: Recommendation[],
+  viewer?: Viewer,
+  profile?: TasteProfile,
+): Rail[] {
   if (!recs.length) return []
 
   const rails: Rail[] = []
   const used = new Set<string>()
+  const ranked = [...recs].sort(
+    (a, b) => b.score - a.score || a.game.id.localeCompare(b.game.id),
+  )
 
-  const take = (items: Recommendation[], n: number) => {
-    const out: Recommendation[] = []
+  const reserve = (items: Recommendation[], n: number, minimum = 1) => {
+    const available: Recommendation[] = []
     for (const r of items) {
       if (used.has(r.game.id)) continue
-      out.push(r)
-      used.add(r.game.id)
-      if (out.length === n) break
+      available.push(r)
+      if (available.length === n) break
     }
-    return out
+    if (available.length < minimum) return []
+    for (const r of available) used.add(r.game.id)
+    return available
   }
 
-  const strongest = take(recs, 12)
+  // Allocate narrower shelves first so their best matches are not swallowed by
+  // the general shelf. They are still rendered after For You below.
+  const gems =
+    viewer && viewer.depth >= 0.35
+      ? reserve(
+          ranked.filter((r) => obscurityOf(r.game) > depthCeiling(viewer.depth)),
+          8,
+          3,
+        )
+      : []
+
+  const playedDecades = new Map<number, number>()
+  for (const item of profile?.decades ?? []) {
+    const decade = Number.parseInt(item.decade, 10)
+    if (Number.isFinite(decade)) playedDecades.set(decade, item.count)
+  }
+  const latestPlayedDecade = playedDecades.size ? Math.max(...playedDecades.keys()) : undefined
+  const strongestDecade = playedDecades.size ? Math.max(...playedDecades.values()) : 0
+  const thinDecadeCount = Math.max(1, Math.floor(strongestDecade * 0.25))
+  const eraCandidates = ranked.filter((r) => {
+    if (!r.game.year) return false
+    const decade = Math.floor(r.game.year / 10) * 10
+    const profileGap =
+      latestPlayedDecade !== undefined &&
+      decade <= latestPlayedDecade &&
+      (playedDecades.get(decade) ?? 0) <= thinDecadeCount
+    const beforeViewer = Boolean(viewer?.birthYear && r.game.year < viewer.birthYear + 8)
+    return profileGap || beforeViewer
+  })
+  const era = reserve(eraCandidates, 8, 3)
+
+  const safe =
+    !viewer || viewer.depth < 0.55
+      ? reserve(
+          ranked.filter((r) => r.game.rating >= 85 && r.game.popularity >= 55),
+          8,
+          3,
+        )
+      : []
+
+  const strongest = reserve(ranked, 12)
   if (strongest.length) {
     rails.push({
       id: 'strongest',
@@ -227,50 +294,31 @@ export function buildRails(recs: Recommendation[], viewer?: Viewer): Rail[] {
     })
   }
 
-  if (viewer && viewer.depth >= 0.35) {
-    const gems = take(
-      recs.filter((r) => obscurityOf(r.game) > depthCeiling(viewer.depth)),
-      8,
-    )
-    if (gems.length >= 3) {
-      rails.push({
-        id: 'gems',
-        title: 'Further out',
-        subtitle: 'Past where your deck usually goes',
-        items: gems,
-      })
-    }
+  if (gems.length) {
+    rails.push({
+      id: 'gems',
+      title: 'Further out',
+      subtitle: 'Past where your deck usually goes',
+      items: gems,
+    })
   }
 
-  // Decades the player has barely touched. Framed as a gap rather than a
-  // preference, because that is what it is.
-  const thin = recs.filter((r) => {
-    if (!r.game.year) return false
-    return r.game.year < CURRENT_YEAR - 15
-  })
-  const era = take(thin, 8)
-  if (era.length >= 3) {
+  if (era.length) {
     rails.push({
       id: 'eras',
-      title: 'Before your time',
-      subtitle: 'Older than most of what you have answered',
+      title: 'Explore another era',
+      subtitle: 'Strong picks outside the decades you have played most',
       items: era,
     })
   }
 
-  if (!viewer || viewer.depth < 0.55) {
-    const safe = take(
-      recs.filter((r) => r.game.rating >= 85 && r.game.popularity >= 55),
-      8,
-    )
-    if (safe.length >= 3) {
-      rails.push({
-        id: 'safe',
-        title: 'Hard to go wrong',
-        subtitle: 'Widely played and widely liked',
-        items: safe,
-      })
-    }
+  if (safe.length) {
+    rails.push({
+      id: 'safe',
+      title: 'Hard to go wrong',
+      subtitle: 'Widely played and widely liked',
+      items: safe,
+    })
   }
 
   return rails

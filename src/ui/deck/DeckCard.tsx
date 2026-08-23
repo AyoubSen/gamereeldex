@@ -1,4 +1,4 @@
-import { animate, motion, useMotionValue, useTransform, type PanInfo } from 'motion/react'
+import { animate, motion, useMotionValue, useReducedMotion, useTransform, type PanInfo } from 'motion/react'
 import { useEffect, useState } from 'react'
 import type { Game, GameStatus } from '../../types'
 import { Cover } from '../Cover'
@@ -44,12 +44,14 @@ export function DeckCard({
   game: Game
   /** Stacked position; 0 is the live card. */
   index: number
-  onAnswer: (status: GameStatus) => void
+  onAnswer: (gameId: string, status: GameStatus) => void
   reduceMotion: boolean
 }) {
   const x = useMotionValue(0)
   const y = useMotionValue(0)
   const [flying, setFlying] = useState<Direction | null>(null)
+  const systemReducedMotion = useReducedMotion()
+  const shouldReduceMotion = reduceMotion || systemReducedMotion
 
   const rotate = useTransform(x, [-260, 0, 260], [-11, 0, 11])
   const rightOpacity = useTransform(x, [30, 130], [0, 1])
@@ -72,8 +74,8 @@ export function DeckCard({
     setFlying(direction)
     const status = DIRECTION_STATUS[direction]
 
-    if (reduceMotion) {
-      onAnswer(status)
+    if (shouldReduceMotion) {
+      onAnswer(game.id, status)
       return
     }
 
@@ -82,7 +84,7 @@ export function DeckCard({
     void animate(y, off[1], { duration: 0.24, ease: [0.32, 0, 0.67, 0] })
     // Resolves before the animation finishes, so the next card is already
     // settling as this one leaves rather than after a visible gap.
-    window.setTimeout(() => onAnswer(status), 170)
+    window.setTimeout(() => onAnswer(game.id, status), 170)
   }
 
   const onDragEnd = (_: unknown, info: PanInfo) => {
@@ -98,28 +100,32 @@ export function DeckCard({
       if (offset.x < -SWIPE_DISTANCE || velocity.x < -SWIPE_VELOCITY) return commit('left')
     }
 
-    void animate(x, 0, { type: 'spring', stiffness: 420, damping: 34 })
-    void animate(y, 0, { type: 'spring', stiffness: 420, damping: 34 })
+    if (shouldReduceMotion) {
+      x.set(0)
+      y.set(0)
+    } else {
+      void animate(x, 0, { type: 'spring', stiffness: 420, damping: 34 })
+      void animate(y, 0, { type: 'spring', stiffness: 420, damping: 34 })
+    }
   }
 
   return (
     <motion.article
-      className="absolute inset-0 select-none"
+      className={`absolute inset-0 select-none ${isLive ? 'deck-card-live' : ''}`}
       style={{
         x: isLive ? x : 0,
         y: isLive ? y : 0,
         rotate: isLive ? rotate : 0,
         zIndex: 10 - index,
-        touchAction: isLive ? 'none' : 'auto',
         cursor: isLive ? 'grab' : 'default',
       }}
-      initial={reduceMotion ? false : { scale: 0.94, opacity: 0 }}
+      initial={shouldReduceMotion ? false : { scale: 0.94, opacity: 0 }}
       animate={{
         scale: 1 - index * 0.035,
         opacity: flying ? 0 : 1,
         y: isLive ? undefined : index * 12,
       }}
-      transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 300, damping: 32 }}
+      transition={shouldReduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 300, damping: 32 }}
       drag={isLive && !flying}
       dragElastic={0.55}
       dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}

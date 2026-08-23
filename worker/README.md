@@ -66,7 +66,7 @@ also accepts IGDB's main-game value `0`.
 | `GET /v1/games/discover` | `limit=24`, `offset=0`, `sort=popular\|rated\|recent`, `yearFrom`, `yearTo`, `genreIds`, `themeIds`, `platformIds`, `gameTypeIds` | Filtered catalogue page with covers |
 | `GET /v1/games/search` | required `q` (2-80 chars), `limit=20`, `offset=0`, `gameTypeIds` | IGDB text search with escaped input |
 | `GET /v1/games/by-ids` | required `ids` (up to 50) | Exact lookup, returned in requested ID order |
-| `GET /v1/games/probe` | `limit=12`, `offset=0`, `yearFrom`, `yearTo`, `minRatingCount`, `genreIds`, `themeIds`, `platformIds`, `gameTypeIds` | Well-rated, high-recognition calibration candidates |
+| `GET /v1/games/probe` | `limit=12`, `offset=0`, `yearFrom`, `yearTo`, `minRatingCount`, `genreIds`, `themeIds`, `platformIds`, `excludePlatformIds`, `gameTypeIds` | Well-rated calibration candidates; exclusions keep ownership probes platform-specific |
 
 Comma-separated ID filters default `gameTypeIds` to main games, remakes,
 remasters, expanded games, and ports (`0,8,9,10,11`). Passing `gameTypeIds`

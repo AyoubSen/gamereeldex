@@ -63,6 +63,9 @@ export const localProvider: CatalogProvider = {
     const matching = LOCAL_CATALOGUE.filter((g) => {
       if (g.year < req.yearFrom || g.year > req.yearTo) return false
       if (req.platforms?.length && !g.platforms.some((p) => req.platforms!.includes(p))) return false
+      if (req.platforms?.length === 1) {
+        if (g.platforms.some((platform) => platform !== req.platforms![0])) return false
+      }
       return true
     }).sort((a, b) => b.popularity - a.popularity || a.id.localeCompare(b.id))
 

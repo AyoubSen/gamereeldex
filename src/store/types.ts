@@ -8,7 +8,7 @@ import type {
 } from '../types'
 
 /** Bumped whenever `PersistedState` changes shape. See `migrate.ts`. */
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 /**
  * What is written to IndexedDB.
@@ -27,6 +27,8 @@ export interface PersistedState {
   prefs: DisplayPrefs
   /** The calibration fit, kept separate from the blended result. */
   calibratedViewer: Viewer
+  /** Recommendations the player explicitly removed from For You. */
+  dismissedRecommendationIds: string[]
   /** Cursor per tier, so a returning player resumes where they stopped. */
   cursors: Record<number, number>
   /** Which tier the discovery walk is currently on. */
@@ -45,6 +47,7 @@ export interface StoreState {
   filters: Filters
   prefs: DisplayPrefs
   calibratedViewer: Viewer
+  dismissedRecommendationIds: string[]
   /** Calibration blended with the swipe fit. What ranking actually uses. */
   viewer: Viewer
   /** The ordered queue of unanswered games. */
@@ -54,4 +57,8 @@ export interface StoreState {
   error: string | null
   /** True once a write has failed for lack of space. */
   storageWarning: boolean
+  /** Live provider health, distinct from whether a gateway URL exists. */
+  catalogueStatus: 'built-in' | 'connecting' | 'online' | 'unavailable'
+  /** An unreadable/newer state was preserved and can be downloaded. */
+  recoveryAvailable: boolean
 }

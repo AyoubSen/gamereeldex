@@ -1,4 +1,4 @@
-import type { Game, GameStatus } from '../types'
+import type { Game, GameStatus, PlatformFamily, Viewer } from '../types'
 import { igdbImageUrl } from './igdb/images'
 import type { PersistedState } from '../store/types'
 
@@ -14,7 +14,7 @@ import type { PersistedState } from '../store/types'
  * rows until every one of them has been refetched.
  */
 
-export const BACKUP_VERSION = 1
+export const BACKUP_VERSION = 2
 
 export interface Backup {
   format: 'checkpoint-backup'
@@ -23,6 +23,7 @@ export interface Backup {
   statuses: Record<string, GameStatus>
   history: PersistedState['history']
   calibratedViewer: PersistedState['calibratedViewer']
+  dismissedRecommendationIds: string[]
   /** Trimmed records for answered games only — enough to render the library. */
   games: (Pick<Game, 'id' | 'name' | 'year' | 'coverImageId' | 'genres' | 'platformLabels'> & {
     source?: Game['source']
@@ -36,9 +37,10 @@ export function buildBackup(state: PersistedState, pool: Record<string, Game>): 
     format: 'checkpoint-backup',
     version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
-    statuses: state.statuses,
-    history: state.history,
-    calibratedViewer: state.calibratedViewer,
+    statuses: { ...state.statuses },
+    history: state.history.map((record) => ({ ...record })),
+    calibratedViewer: { ...state.calibratedViewer, platforms: [...state.calibratedViewer.platforms] },
+    dismissedRecommendationIds: [...state.dismissedRecommendationIds],
     games: answered
       .map((id) => pool[id])
       .filter(Boolean)
@@ -69,6 +71,27 @@ export function downloadBackup(backup: Backup): void {
 
 export type ValidationResult = { ok: true; backup: Backup } | { ok: false; reason: string }
 
+const VALID_STATUSES = new Set<GameStatus>([
+  'unresolved',
+  'played',
+  'not_played',
+  'backlog',
+  'unsure',
+])
+const ANSWER_STATUSES = new Set<GameStatus>(['played', 'not_played', 'backlog', 'unsure'])
+const VALID_PLATFORMS = new Set<PlatformFamily>([
+  'nintendo-home',
+  'nintendo-handheld',
+  'playstation',
+  'xbox',
+  'sega',
+  'pc',
+  'mobile',
+  'arcade',
+  'other',
+])
+const VALID_SOURCES = new Set<Game['source']>(['igdb', 'rawg', 'local'])
+
 /**
  * Validate before touching anything.
  *
@@ -78,34 +101,138 @@ export type ValidationResult = { ok: true; backup: Backup } | { ok: false; reaso
  * to retry from.
  */
 export function validateBackup(raw: unknown): ValidationResult {
-  if (!raw || typeof raw !== 'object') return { ok: false, reason: 'That file is not valid JSON.' }
+  if (!isRecord(raw)) return { ok: false, reason: 'That file is not valid JSON.' }
   const b = raw as Partial<Backup>
 
   if (b.format !== 'checkpoint-backup') {
     return { ok: false, reason: 'That does not look like a Checkpoint backup.' }
   }
-  if (typeof b.version !== 'number' || b.version > BACKUP_VERSION) {
+  if (!Number.isInteger(b.version) || b.version! < 1 || b.version! > BACKUP_VERSION) {
     return { ok: false, reason: 'That backup was made by a newer version of Checkpoint.' }
   }
-  if (!b.statuses || typeof b.statuses !== 'object') {
+  if (!isRecord(b.statuses)) {
     return { ok: false, reason: 'That backup has no answers in it.' }
   }
 
-  const count = Object.keys(b.statuses).length
-  if (count === 0) return { ok: false, reason: 'That backup has no answers in it.' }
+  const statusEntries = Object.entries(b.statuses)
+  if (!statusEntries.length) return { ok: false, reason: 'That backup has no answers in it.' }
+  if (statusEntries.some(([id, status]) => !isId(id) || !ANSWER_STATUSES.has(status as GameStatus))) {
+    return { ok: false, reason: 'That backup contains an invalid answer.' }
+  }
+  if (!Array.isArray(b.history) || !b.history.every(isHistoryRecord)) {
+    return { ok: false, reason: 'That backup contains invalid answer history.' }
+  }
+  if (!isViewer(b.calibratedViewer)) {
+    return { ok: false, reason: 'That backup contains an invalid calibration profile.' }
+  }
+  if (!Array.isArray(b.games) || !b.games.every(isBackupGame)) {
+    return { ok: false, reason: 'That backup contains invalid game records.' }
+  }
+  if (!isExportedAt(b.exportedAt)) {
+    return { ok: false, reason: 'That backup has an invalid export date.' }
+  }
+
+  const dismissed = b.dismissedRecommendationIds
+  if (b.version! >= 2 && !Array.isArray(dismissed)) {
+    return { ok: false, reason: 'That backup contains invalid dismissed recommendations.' }
+  }
+  if (dismissed !== undefined && (!Array.isArray(dismissed) || !dismissed.every(isId))) {
+    return { ok: false, reason: 'That backup contains invalid dismissed recommendations.' }
+  }
 
   return {
     ok: true,
     backup: {
       format: 'checkpoint-backup',
-      version: b.version,
-      exportedAt: typeof b.exportedAt === 'string' ? b.exportedAt : new Date().toISOString(),
-      statuses: b.statuses,
-      history: Array.isArray(b.history) ? b.history : [],
-      calibratedViewer: b.calibratedViewer as Backup['calibratedViewer'],
-      games: Array.isArray(b.games) ? b.games : [],
+      version: b.version!,
+      exportedAt: b.exportedAt!,
+      statuses: { ...b.statuses } as Record<string, GameStatus>,
+      history: b.history.map((record) => ({ ...record })),
+      calibratedViewer: {
+        ...b.calibratedViewer,
+        platforms: [...b.calibratedViewer.platforms],
+      },
+      dismissedRecommendationIds: [...new Set(dismissed ?? [])],
+      games: b.games.map((game) => ({
+        id: game.id,
+        source: game.source,
+        name: game.name,
+        year: game.year,
+        coverImageId: game.coverImageId,
+        coverUrl: game.coverUrl,
+        genres: [...game.genres],
+        platformLabels: [...game.platformLabels],
+      })),
     },
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value === value.trim()
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+function isHistoryRecord(value: unknown): value is PersistedState['history'][number] {
+  if (!isRecord(value)) return false
+  return (
+    isId(value.gameId) &&
+    VALID_STATUSES.has(value.status as GameStatus) &&
+    VALID_STATUSES.has(value.previousStatus as GameStatus) &&
+    typeof value.at === 'number' &&
+    Number.isFinite(value.at) &&
+    value.at >= 0
+  )
+}
+
+function isViewer(value: unknown): value is Viewer {
+  if (!isRecord(value)) return false
+  const platforms = value.platforms
+  const currentYear = new Date().getFullYear()
+  const birthYear = value.birthYear
+  return (
+    typeof birthYear === 'number' &&
+    Number.isInteger(birthYear) &&
+    (birthYear === 0 || (birthYear >= 1900 && birthYear <= currentYear)) &&
+    Array.isArray(platforms) &&
+    platforms.every((platform) => VALID_PLATFORMS.has(platform as PlatformFamily)) &&
+    new Set(platforms).size === platforms.length &&
+    isUnitNumber(value.depth) &&
+    isUnitNumber(value.confidence) &&
+    typeof value.calibrated === 'boolean'
+  )
+}
+
+function isUnitNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1
+}
+
+function isBackupGame(value: unknown): value is Backup['games'][number] {
+  if (!isRecord(value)) return false
+  return (
+    isId(value.id) &&
+    typeof value.name === 'string' &&
+    value.name.trim().length > 0 &&
+    typeof value.year === 'number' &&
+    Number.isInteger(value.year) &&
+    value.year >= 0 &&
+    value.year <= new Date().getFullYear() + 10 &&
+    (value.source === undefined || VALID_SOURCES.has(value.source as Game['source'])) &&
+    (value.coverImageId === undefined || typeof value.coverImageId === 'string') &&
+    (value.coverUrl === undefined || typeof value.coverUrl === 'string') &&
+    isStringArray(value.genres) &&
+    isStringArray(value.platformLabels)
+  )
+}
+
+function isExportedAt(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && Number.isFinite(Date.parse(value))
 }
 
 export type ImportMode = 'replace' | 'merge'
@@ -114,7 +241,16 @@ export interface ImportOutcome {
   statuses: Record<string, GameStatus>
   history: PersistedState['history']
   games: Game[]
+  dismissedRecommendationIds: string[]
+  calibratedViewer: Viewer
   added: number
+}
+
+export interface ImportCurrentState {
+  statuses: Record<string, GameStatus>
+  history: PersistedState['history']
+  dismissedRecommendationIds: readonly string[]
+  calibratedViewer: Viewer
 }
 
 /**
@@ -126,7 +262,7 @@ export interface ImportOutcome {
  */
 export function applyBackup(
   backup: Backup,
-  current: { statuses: Record<string, GameStatus>; history: PersistedState['history'] },
+  current: ImportCurrentState,
   mode: ImportMode,
 ): ImportOutcome {
   const statuses = mode === 'replace' ? { ...backup.statuses } : { ...backup.statuses, ...current.statuses }
@@ -135,6 +271,19 @@ export function applyBackup(
     mode === 'replace'
       ? backup.history
       : [...backup.history, ...current.history].sort((a, b) => a.at - b.at)
+
+  const dismissedRecommendationIds =
+    mode === 'replace'
+      ? [...backup.dismissedRecommendationIds]
+       : [...new Set([...current.dismissedRecommendationIds, ...backup.dismissedRecommendationIds])]
+  const currentHasCalibrationSignal =
+    current.calibratedViewer.confidence > 0 ||
+    current.calibratedViewer.birthYear > 0 ||
+    current.calibratedViewer.platforms.length > 0
+  const calibratedViewer =
+    mode === 'replace' || !currentHasCalibrationSignal
+      ? { ...backup.calibratedViewer, platforms: [...backup.calibratedViewer.platforms] }
+      : { ...current.calibratedViewer, platforms: [...current.calibratedViewer.platforms] }
 
   // Rehydrated as partial `Game` records: enough for the library to render, and
   // flagged `detailed: false` so a later fetch is free to fill in the rest.
@@ -166,7 +315,14 @@ export function applyBackup(
 
   const added = Object.keys(statuses).length - Object.keys(current.statuses).length
 
-  return { statuses, history, games, added: Math.max(0, added) }
+  return {
+    statuses,
+    history,
+    games,
+    dismissedRecommendationIds,
+    calibratedViewer,
+    added: Math.max(0, added),
+  }
 }
 
 function sourceOf(id: string, explicit: Game['source'] | undefined): Game['source'] {

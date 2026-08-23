@@ -204,6 +204,7 @@ function commonFilters(params: URLSearchParams, requireCover: boolean): string[]
   const genreIds = idListParam(params, 'genreIds')
   const themeIds = idListParam(params, 'themeIds')
   const platformIds = idListParam(params, 'platformIds', { maxItems: 50 })
+  const excludePlatformIds = idListParam(params, 'excludePlatformIds', { maxItems: 50 })
   const gameTypeIds = idListParam(params, 'gameTypeIds', {
     fallback: DEFAULT_GAME_TYPES,
     maxItems: 15,
@@ -217,6 +218,7 @@ function commonFilters(params: URLSearchParams, requireCover: boolean): string[]
   if (genreIds.length) filters.push(`genres = (${genreIds.join(',')})`)
   if (themeIds.length) filters.push(`themes = (${themeIds.join(',')})`)
   if (platformIds.length) filters.push(`platforms = (${platformIds.join(',')})`)
+  if (excludePlatformIds.length) filters.push(`platforms != (${excludePlatformIds.join(',')})`)
   return filters
 }
 
@@ -293,6 +295,7 @@ function buildProbeQuery(params: URLSearchParams): { query: string; limit: numbe
     'genreIds',
     'themeIds',
     'platformIds',
+    'excludePlatformIds',
     'gameTypeIds',
     'minRatingCount',
   ])

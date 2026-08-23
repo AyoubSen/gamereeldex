@@ -1,4 +1,10 @@
-import { DEFAULT_FILTERS, DEFAULT_PREFS, NEUTRAL_VIEWER, type GameStatus } from '../types'
+import {
+  DEFAULT_FILTERS,
+  DEFAULT_PREFS,
+  NEUTRAL_VIEWER,
+  type GameStatus,
+  type PlatformFamily,
+} from '../types'
 import { KEYS, writeKey } from '../data/cache'
 import { SCHEMA_VERSION, type PersistedState } from './types'
 
@@ -21,6 +27,17 @@ const VALID_STATUSES = new Set<GameStatus>([
   'not_played',
   'backlog',
   'unsure',
+])
+const VALID_PLATFORMS = new Set<PlatformFamily>([
+  'nintendo-home',
+  'nintendo-handheld',
+  'playstation',
+  'xbox',
+  'sega',
+  'pc',
+  'mobile',
+  'arcade',
+  'other',
 ])
 
 export type MigrationResult =
@@ -76,7 +93,9 @@ function coerce(rec: Partial<PersistedState>): PersistedState {
           r &&
           typeof r.gameId === 'string' &&
           VALID_STATUSES.has(r.status) &&
-          typeof r.at === 'number',
+          VALID_STATUSES.has(r.previousStatus) &&
+          typeof r.at === 'number' &&
+          Number.isFinite(r.at),
       )
     : []
 
@@ -88,10 +107,16 @@ function coerce(rec: Partial<PersistedState>): PersistedState {
     filters: { ...DEFAULT_FILTERS, ...rec.filters },
     prefs: { ...DEFAULT_PREFS, ...rec.prefs },
     calibratedViewer: coerceViewer(rec.calibratedViewer),
+    dismissedRecommendationIds: coerceIds(rec.dismissedRecommendationIds),
     cursors: isRecordOfNumbers(rec.cursors) ? rec.cursors : {},
     tier: typeof rec.tier === 'number' && rec.tier >= 0 ? rec.tier : 0,
     catalogue: typeof rec.catalogue === 'string' ? rec.catalogue : '',
   }
+}
+
+function coerceIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return [...new Set(value.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))]
 }
 
 function coerceViewer(v: unknown): PersistedState['calibratedViewer'] {
@@ -101,7 +126,9 @@ function coerceViewer(v: unknown): PersistedState['calibratedViewer'] {
     typeof x === 'number' && Number.isFinite(x) ? x : fallback
   return {
     birthYear: n(r.birthYear, 0),
-    platforms: Array.isArray(r.platforms) ? r.platforms : [],
+    platforms: Array.isArray(r.platforms)
+      ? [...new Set(r.platforms.filter((platform) => VALID_PLATFORMS.has(platform)))]
+      : [],
     depth: Math.max(0, Math.min(1, n(r.depth, 0.25))),
     confidence: Math.max(0, Math.min(1, n(r.confidence, 0))),
     calibrated: r.calibrated === true,
@@ -121,6 +148,7 @@ export function emptyState(): PersistedState {
     filters: { ...DEFAULT_FILTERS },
     prefs: { ...DEFAULT_PREFS },
     calibratedViewer: { ...NEUTRAL_VIEWER },
+    dismissedRecommendationIds: [],
     cursors: {},
     tier: 0,
     catalogue: '',

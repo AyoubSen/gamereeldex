@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Game, GameStatus, SortKey } from '../types'
 import { useStore } from '../store/store'
-import { Chip, EmptyState, SectionTitle, StatusChip } from './primitives'
+import { Banner, Button, Chip, Dialog, EmptyState, SectionTitle, Spinner, StatusChip } from './primitives'
 import { Cover } from './Cover'
 import { STATUS_META, yearLabel } from './theme'
+import { provider } from '../data/providers'
+import { GameDetails } from './GameDetails'
 
 const FILTERS: { key: GameStatus | 'all'; label: string }[] = [
   { key: 'all', label: 'Everything' },
@@ -21,9 +23,11 @@ const SORTS: { key: SortKey; label: string }[] = [
 ]
 
 export function LibraryScreen() {
-  const { pool, statuses, history, prefs, setPrefs } = useStore()
+  const { pool, statuses, history, prefs, setPrefs, answer, addGames } = useStore()
   const [filter, setFilter] = useState<GameStatus | 'all'>('played')
   const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState<Game | null>(null)
+  const [finding, setFinding] = useState(false)
 
   /** Answer order, for the "recent" sort. */
   const answeredAt = useMemo(() => {
@@ -73,18 +77,26 @@ export function LibraryScreen() {
     return c
   }, [statuses])
 
+  const orphaned = useMemo(
+    () => Object.entries(statuses).filter(([id, status]) => status !== 'unresolved' && !pool[id]),
+    [statuses, pool],
+  )
+
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-5 pb-nav">
       <SectionTitle hint={`${counts.all ?? 0} answered`}>Library</SectionTitle>
 
-      <input
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search your library"
-        aria-label="Search your library"
-        className="clip-btn mb-4 h-11 w-full border border-ink-700 bg-ink-850 px-4 text-sm placeholder:text-ink-500 focus:border-ink-600"
-      />
+      <div className="mb-4 flex gap-2">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search your library"
+          aria-label="Search your library"
+          className="clip-btn h-11 min-w-0 flex-1 border border-ink-700 bg-ink-850 px-4 text-sm placeholder:text-ink-500 focus:border-ink-600"
+        />
+        <Button onClick={() => setFinding(true)}>Find a game</Button>
+      </div>
 
       <div className="no-scrollbar mb-3 flex gap-2 overflow-x-auto pb-1">
         {FILTERS.map((f) => (
@@ -106,14 +118,18 @@ export function LibraryScreen() {
             {s.label}
           </Chip>
         ))}
-        <span className="ml-auto shrink-0">
+        <span className="ml-auto flex shrink-0 gap-2" aria-label="Library view">
+          <Chip
+            selected={prefs.libraryView === 'grid'}
+            onClick={() => setPrefs({ libraryView: 'grid' })}
+          >
+            Grid
+          </Chip>
           <Chip
             selected={prefs.libraryView === 'list'}
-            onClick={() =>
-              setPrefs({ libraryView: prefs.libraryView === 'grid' ? 'list' : 'grid' })
-            }
+            onClick={() => setPrefs({ libraryView: 'list' })}
           >
-            {prefs.libraryView === 'grid' ? 'Grid' : 'List'}
+            List
           </Chip>
         </span>
       </div>
@@ -131,23 +147,34 @@ export function LibraryScreen() {
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
           {items.map((g) => (
             <li key={g.id}>
-              <div className="clip-card-sm relative aspect-[3/4] overflow-hidden border border-ink-800 bg-ink-900">
+              <button
+                type="button"
+                onClick={() => setSelected(g)}
+                aria-label={`View and edit ${g.name}`}
+                className="clip-card-sm relative block aspect-[3/4] w-full overflow-hidden border border-ink-800 bg-ink-900 text-left"
+              >
                 <Cover game={g} className="absolute inset-0 h-full w-full" />
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink-950 to-transparent p-2.5 pt-8">
                   <p className="line-clamp-2 text-xs leading-tight font-semibold">{g.name}</p>
-                  <p className="mt-0.5 text-[11px] text-ink-400">{yearLabel(g)}</p>
+                  <p className="mt-0.5 font-mono text-[11px] text-ink-400">{yearLabel(g)}</p>
                 </div>
                 <div className="absolute top-2 right-2">
                   <StatusChip status={statuses[g.id]} />
                 </div>
-              </div>
+              </button>
             </li>
           ))}
         </ul>
       ) : (
         <ul className="divide-y divide-ink-800 border-y border-ink-800">
           {items.map((g) => (
-            <li key={g.id} className="flex items-center gap-3 py-2.5">
+            <li key={g.id}>
+              <button
+                type="button"
+                onClick={() => setSelected(g)}
+                className="flex min-h-20 w-full items-center gap-3 py-2.5 text-left"
+                aria-label={`View and edit ${g.name}`}
+              >
               <div className="clip-card-sm h-16 w-12 shrink-0 overflow-hidden bg-ink-850">
                 <Cover game={g} className="h-full w-full" />
               </div>
@@ -158,7 +185,8 @@ export function LibraryScreen() {
                   {g.developer ? ` · ${g.developer}` : ''}
                 </p>
               </div>
-              <StatusChip status={statuses[g.id]} />
+                <StatusChip status={statuses[g.id]} />
+              </button>
             </li>
           ))}
         </ul>
@@ -175,6 +203,130 @@ export function LibraryScreen() {
           Include {STATUS_META.not_played.label.toLowerCase()}
         </label>
       )}
+
+      {orphaned.length > 0 && (
+        <div className="mt-6 border-t border-ink-800 pt-5">
+          <h2 className="text-sm font-bold">Answers waiting for game data</h2>
+          <p className="mt-1 text-xs text-ink-400">
+            These answers are safe. You can remove one if its game can no longer be restored.
+          </p>
+          <ul className="mt-3 space-y-2">
+            {orphaned.map(([id, status]) => (
+              <li key={id} className="flex items-center justify-between gap-3 border-b border-ink-800 py-2">
+                <span className="min-w-0 truncate font-mono text-xs text-ink-300">{id}</span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <StatusChip status={status} />
+                  <Button variant="ghost" onClick={() => answer(id, 'unresolved')}>
+                    Remove
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <CatalogSearchDialog
+        open={finding}
+        onClose={() => setFinding(false)}
+        onChoose={(game) => {
+          addGames([game])
+          setFinding(false)
+          setSelected(game)
+        }}
+      />
+
+      <GameDetails
+        game={selected}
+        status={selected ? (statuses[selected.id] ?? 'unresolved') : undefined}
+        open={Boolean(selected)}
+        onClose={() => setSelected(null)}
+        onAnswer={answer}
+      />
     </div>
+  )
+}
+
+function CatalogSearchDialog({
+  open,
+  onClose,
+  onChoose,
+}: {
+  open: boolean
+  onClose: () => void
+  onChoose: (game: Game) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<Game[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(false)
+
+  useEffect(() => {
+    if (!open || query.trim().length < 2) {
+      setResults([])
+      setLoading(false)
+      setError(false)
+      return
+    }
+
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      setLoading(true)
+      setError(false)
+      void provider
+        .search(query, controller.signal)
+        .then((games) => setResults(games))
+        .catch(() => {
+          if (!controller.signal.aborted) setError(true)
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false)
+        })
+    }, 250)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [open, query])
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Find a game">
+      <div className="space-y-4">
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search the full catalogue"
+          aria-label="Search the full catalogue"
+          autoFocus
+          className="clip-btn h-11 w-full border border-ink-700 bg-ink-950 px-4 text-sm placeholder:text-ink-500"
+        />
+        {error && <Banner tone="error">The games catalogue could not be searched.</Banner>}
+        {loading && <Spinner label="Searching games" />}
+        {!loading && query.trim().length >= 2 && !results.length && !error && (
+          <p className="py-8 text-center text-sm text-ink-400">No matching games found.</p>
+        )}
+        <ul className="divide-y divide-ink-800">
+          {results.map((game) => (
+            <li key={game.id}>
+              <button
+                type="button"
+                onClick={() => onChoose(game)}
+                className="flex min-h-20 w-full items-center gap-3 py-2 text-left"
+              >
+                <div className="clip-card-sm h-16 w-12 shrink-0 overflow-hidden bg-ink-850">
+                  <Cover game={game} className="h-full w-full" sizes="48px" />
+                </div>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold">{game.name}</span>
+                  <span className="font-mono text-xs text-ink-400">{yearLabel(game)}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Dialog>
   )
 }

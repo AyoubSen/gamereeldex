@@ -77,4 +77,29 @@ describe('gateway', () => {
     expect(tokenRequests).toBe(2)
     expect(igdbRequests).toBe(2)
   })
+
+  it('excludes competing platform families from ownership probes', async () => {
+    let query = ''
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (input.toString().startsWith('https://id.twitch.tv/')) {
+          return Response.json({ access_token: 'token', expires_in: 3600 })
+        }
+        query = String(init?.body)
+        return Response.json([])
+      }),
+    )
+
+    const response = await worker.fetch(
+      new Request(
+        'https://worker.example/v1/games/probe?platformIds=7,8&excludePlatformIds=11,12&yearFrom=1990&yearTo=2020',
+      ),
+      env,
+    )
+
+    expect(response.status).toBe(200)
+    expect(query).toContain('platforms = (7,8)')
+    expect(query).toContain('platforms != (11,12)')
+  })
 })

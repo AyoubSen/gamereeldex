@@ -25,6 +25,7 @@ import {
   debouncedWriter,
   loadGames,
   readKeyResult,
+  readKey,
   requestPersistence,
   type GamePool,
   type WriteOutcome,
@@ -64,7 +65,15 @@ interface StoreValue extends StoreState {
   completeCalibration: (answers: CalibrationAnswer[]) => void
   skipOnboarding: () => void
   addGames: (games: Game[]) => void
-  importState: (statuses: Record<string, GameStatus>, history: AnswerRecord[], games: Game[]) => void
+  dismissRecommendation: (gameId: string) => void
+  importState: (
+    statuses: Record<string, GameStatus>,
+    history: AnswerRecord[],
+    games: Game[],
+    dismissedRecommendationIds: string[],
+    calibratedViewer: Viewer,
+  ) => void
+  downloadRecovery: () => Promise<boolean>
   reset: () => Promise<void>
   dismissError: () => void
   persisted: PersistedState
@@ -85,6 +94,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     pool: {},
     statuses: {},
     history: [],
+    dismissedRecommendationIds: [],
     filters: emptyState().filters,
     prefs: emptyState().prefs,
     calibratedViewer: { ...NEUTRAL_VIEWER },
@@ -93,6 +103,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     loadingDeck: false,
     error: null,
     storageWarning: false,
+    catalogueStatus: provider.online ? 'connecting' : 'built-in',
+    recoveryAvailable: false,
   }))
 
   const [cursors, setCursors] = useState<Record<number, number>>({})
@@ -102,14 +114,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /* ------------------------------------------------------------- writers */
 
   const onWrite = useCallback((outcome: WriteOutcome) => {
-    if (outcome === 'quota') setState((s) => ({ ...s, storageWarning: true }))
+    if (outcome !== 'ok') setState((s) => ({ ...s, storageWarning: true }))
   }, [])
 
   const stateWriter = useRef(debouncedWriter<PersistedState>(KEYS.state, 400, onWrite))
   const canPersist = useRef(false)
   const poolWriter = useRef(
     debouncedWriter<GamePool>(KEYS.games, 1500, (outcome) => {
-      if (outcome !== 'quota') return
+      if (outcome === 'ok') return
       // Shed the pool rather than the answers. This is the whole reason write
       // outcomes are reported instead of swallowed: the failure is invisible
       // otherwise, and the session is lost on reload.
@@ -151,6 +163,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           error: result.preserved
             ? `${result.reason} Your previous data has been kept and can be exported.`
             : result.reason,
+          recoveryAvailable: result.preserved,
         }))
         return
       }
@@ -175,6 +188,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         pool: seeded,
         statuses: persisted.statuses,
         history: persisted.history,
+        dismissedRecommendationIds: persisted.dismissedRecommendationIds,
         filters: persisted.filters,
         prefs: persisted.prefs,
         calibratedViewer: persisted.calibratedViewer,
@@ -234,6 +248,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
    * change while they were looking at the current one.
    */
   const refitTick = Math.floor(answeredCount / REFIT_EVERY)
+  const correctionTick = useMemo(
+    () => state.history.filter((record) => record.previousStatus !== 'unresolved').length,
+    [state.history],
+  )
 
   const viewer = useMemo<Viewer>(() => {
     const games = Object.values(state.pool)
@@ -242,7 +260,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // `refitTick` is the intended trigger; statuses and pool are read at that
     // moment but must not each trigger their own recompute.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refitTick, state.calibratedViewer])
+  }, [refitTick, correctionTick, state.calibratedViewer])
 
   useEffect(() => {
     setState((s) => (s.viewer === viewer ? s : { ...s, viewer }))
@@ -350,7 +368,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           merged = addToPool(merged, LOCAL_CATALOGUE, mergeGame)
         }
         const { pool } = trimPool(merged, s.statuses)
-        return { ...s, pool, loadingDeck: false, error: result.error ?? s.error }
+        return {
+          ...s,
+          pool,
+          loadingDeck: false,
+          error: result.error,
+          catalogueStatus: provider.online
+            ? result.error
+              ? 'unavailable'
+              : 'online'
+            : 'built-in',
+        }
       })
 
       filling.current = false
@@ -370,6 +398,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       onboarded: state.onboarded,
       statuses: state.statuses,
       history: state.history,
+      dismissedRecommendationIds: state.dismissedRecommendationIds,
       filters: state.filters,
       prefs: state.prefs,
       calibratedViewer: state.calibratedViewer,
@@ -377,7 +406,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       tier,
       catalogue: provider.id,
     }),
-    [state.onboarded, state.statuses, state.history, state.filters, state.prefs, state.calibratedViewer, cursors, tier],
+    [state.onboarded, state.statuses, state.history, state.dismissedRecommendationIds, state.filters, state.prefs, state.calibratedViewer, cursors, tier],
   )
 
   useEffect(() => {
@@ -424,10 +453,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ...s,
         statuses,
         history: capHistory([...s.history, record]),
-        // Remove from the deck here rather than waiting for the rebuild effect.
-        // A rebuild is a full re-rank of the pool; running it per swipe would
-        // make every card cost milliseconds proportional to the catalogue.
-        deck: s.deck.filter((g) => g.id !== gameId),
+        dismissedRecommendationIds: s.dismissedRecommendationIds.filter((id) => id !== gameId),
+        // A correction back to unresolved should be immediately askable again.
+        // Other answers leave the deck without paying for a full rerank.
+        deck:
+          status === 'unresolved' && s.pool[gameId]
+            ? [s.pool[gameId], ...s.deck.filter((game) => game.id !== gameId)]
+            : s.deck.filter((game) => game.id !== gameId),
       }
     })
   }, [])
@@ -500,17 +532,46 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setState((s) => ({ ...s, pool: addToPool(s.pool, games, mergeGame) }))
   }, [])
 
+  const dismissRecommendation = useCallback((gameId: string) => {
+    setState((s) =>
+      s.dismissedRecommendationIds.includes(gameId)
+        ? s
+        : { ...s, dismissedRecommendationIds: [...s.dismissedRecommendationIds, gameId] },
+    )
+  }, [])
+
   const importState = useCallback(
-    (statuses: Record<string, GameStatus>, history: AnswerRecord[], games: Game[]) => {
+    (
+      statuses: Record<string, GameStatus>,
+      history: AnswerRecord[],
+      games: Game[],
+      dismissedRecommendationIds: string[],
+      calibratedViewer: Viewer,
+    ) => {
       setState((s) => ({
         ...s,
         statuses,
         history: capHistory(history),
+        dismissedRecommendationIds,
+        calibratedViewer,
         pool: addToPool(s.pool, games, mergeGame),
       }))
     },
     [],
   )
+
+  const downloadRecovery = useCallback(async () => {
+    const raw = await readKey<unknown>(KEYS.stateBackup)
+    if (raw === undefined) return false
+    const blob = new Blob([JSON.stringify(raw, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `checkpoint-recovery-${new Date().toISOString().slice(0, 10)}.json`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    return true
+  }, [])
 
   const reset = useCallback(async () => {
     await clearAll()
@@ -535,7 +596,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     completeCalibration,
     skipOnboarding,
     addGames,
+    dismissRecommendation,
     importState,
+    downloadRecovery,
     reset,
     dismissError,
   }

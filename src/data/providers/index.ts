@@ -11,9 +11,13 @@ import type { CatalogProvider } from './types'
  * settings screen shows it, because "why is my pool only 130 games" deserves an
  * answer that is visible without opening the console.
  */
-export const provider: CatalogProvider = hasGateway ? igdbProvider : localProvider
+// UI smoke tests deliberately exercise the complete offline flow. A developer's
+// local `.env` must not turn those deterministic tests into live network calls.
+const useGateway = hasGateway && import.meta.env.MODE !== 'test'
 
-export const isOffline = !hasGateway
+export const provider: CatalogProvider = useGateway ? igdbProvider : localProvider
+
+export const isOffline = !useGateway
 
 export type { CatalogProvider, DiscoveryRequest, Page, ProbeRequest } from './types'
 export { LOCAL_CATALOGUE } from './catalogue'

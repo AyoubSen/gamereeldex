@@ -25,12 +25,12 @@ export const STATUS_META: Record<
     short: 'Unsure',
     color: 'var(--color-unsure)',
     verb: 'Mark as not sure',
-    key: '↓',
+    key: '?',
   },
   not_played: {
     label: 'Never played',
     short: 'Never',
-    color: 'var(--color-skip)',
+    color: 'var(--color-never)',
     verb: 'Mark as never played',
     key: '←',
   },
@@ -62,6 +62,19 @@ export function platformSummary(g: Game): string {
 
 const ACCENT = '#7cf03d'
 
+// Every entry clears WCAG AA against the app's darkest surfaces while staying
+// quieter than the phosphor accent. Hashing picks a color; it never invents one.
+const GAME_TINTS = [
+  '#72b7d9',
+  '#d58a61',
+  '#b99ae8',
+  '#63c5a5',
+  '#d6a75f',
+  '#d77f9f',
+  '#89a9e8',
+  '#9fba6a',
+] as const
+
 /**
  * A deterministic gradient for a game with no cover art.
  *
@@ -76,13 +89,11 @@ export function placeholderGradient(seed: string): string {
   return `linear-gradient(135deg, hsl(${h} 20% 16%), hsl(${(h + 45) % 360} 24% 9%))`
 }
 
-/** A per-game accent, derived from the id so it is stable without a colour field. */
+/** A contrast-safe per-game accent, stable without a color field. */
 export function tintOf(g: Pick<Game, 'id'>): string {
   let h = 0
-  for (let i = 0; i < g.id.length; i++) h = (h * 31 + g.id.charCodeAt(i)) % 360
-  // Kept in a narrow lightness/saturation band so no card's tint can end up
-  // invisible against the near-black base or bright enough to fight the accent.
-  return `hsl(${h} 55% 58%)`
+  for (let i = 0; i < g.id.length; i++) h = (h * 31 + g.id.charCodeAt(i)) >>> 0
+  return GAME_TINTS[h % GAME_TINTS.length]
 }
 
 export function alpha(color: string, a: number): string {

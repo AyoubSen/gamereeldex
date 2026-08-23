@@ -122,6 +122,21 @@ describe('app', () => {
     expect(Number(/(\d+) in the queue/.exec(text())![1])).toBe(before)
   })
 
+  it('commits one answer when button and keyboard inputs overlap', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+
+    await act(async () => {
+      buttonWith('Played').click()
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+    await click(buttonWith('Undo'))
+    await click(buttonWith('Library'))
+
+    expect(text()).toContain('0 answered')
+  })
+
   it('runs the calibration round and lands on the deck', async () => {
     await mount()
     await click(buttonWith('Start'))
@@ -137,6 +152,16 @@ describe('app', () => {
 
     expect(text()).not.toContain('Have you played this?')
     expect(text()).toContain('in the queue')
+  })
+
+  it('keeps partial calibration answers when the rest is skipped', async () => {
+    await mount()
+    await click(buttonWith('Start'))
+    await click(buttonWith('Yes'))
+    await click(buttonWith('Skip the rest'))
+    await click(buttonWith('Library'))
+
+    expect(text()).toContain('1 answered')
   })
 
   it('reaches every tab without crashing', async () => {
@@ -159,5 +184,46 @@ describe('app', () => {
     await click(buttonWith('Skip'))
     await click(buttonWith('For you'))
     expect(text()).toContain('Not enough to go on yet')
+  })
+
+  it('lets an older library answer be corrected', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    await click(buttonWith('Played'))
+    await click(buttonWith('Library'))
+
+    const item = container.querySelector<HTMLButtonElement>('button[aria-label^="View and edit"]')
+    expect(item).toBeTruthy()
+    await click(item!)
+    await click(buttonWith('Never'))
+
+    expect(text()).toContain('Nothing here yet')
+  })
+
+  it('returns a cleared library answer to the deck', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    const before = Number(/(\d+) in the queue/.exec(text())![1])
+    await click(buttonWith('Played'))
+    await click(buttonWith('Library'))
+
+    const item = container.querySelector<HTMLButtonElement>('button[aria-label^="View and edit"]')
+    await click(item!)
+    await click(buttonWith('Return to deck'))
+    await click(buttonWith('Deck'))
+
+    expect(Number(/(\d+) in the queue/.exec(text())![1])).toBe(before)
+  })
+
+  it('dismisses a recommendation without adding a library answer', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    for (let i = 0; i < 5; i++) await click(buttonWith('Played'))
+
+    await click(buttonWith('For you'))
+    await click(buttonWith('Dismiss'))
+    await click(buttonWith('Library'))
+
+    expect(text()).toContain('5 answered')
   })
 })
