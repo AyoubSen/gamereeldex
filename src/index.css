@@ -1,0 +1,318 @@
+@import 'tailwindcss';
+
+/**
+ * Checkpoint — the save point you come back to.
+ *
+ * One direction, committed to: a cold near-black base and a single phosphor
+ * green accent, the colour of a CRT that has been left on. Cover art is the
+ * entire basis for recognising a game, so the chrome never competes with it —
+ * the accent appears on state and interaction only, and each card is tinted by
+ * its own artwork rather than by a global gradient.
+ *
+ * The geometry is a chamfer on two opposite corners, applied at three scales so
+ * it reads as a system rather than an effect. It is the only ornament.
+ */
+
+@theme {
+  --color-ink-950: #08090b;
+  --color-ink-900: #0d0f12;
+  --color-ink-850: #12151a;
+  --color-ink-800: #181c22;
+  --color-ink-700: #232830;
+  --color-ink-600: #333944;
+  --color-ink-500: #4a515f;
+  --color-ink-400: #6c7482;
+  --color-ink-300: #99a1ae;
+  --color-ink-200: #c5cad3;
+  --color-ink-100: #e8ebef;
+
+  --color-accent-400: #a2f772;
+  --color-accent-500: #7cf03d;
+  --color-accent-600: #5cc91f;
+  --color-accent-700: #3f8f13;
+
+  --color-played: #7cf03d;
+  --color-backlog: #5aa9ff;
+  --color-unsure: #8b90a0;
+  --color-skip: #ff5c5c;
+
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'Roboto Mono', Menlo, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/**
+ * `100%` resolves against the *large* viewport on mobile, so with the URL bar
+ * expanded the deck's action row sits below the fold on first paint and then
+ * shifts as the bar collapses. `dvh` tracks the viewport that is actually
+ * visible. Guarded because the fallback above must stand where it is missing.
+ */
+@supports (height: 100dvh) {
+  html,
+  body,
+  #root {
+    height: 100dvh;
+  }
+}
+
+body {
+  margin: 0;
+  background: #08090b;
+  color: #e8ebef;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  /* The deck is a one-handed activity; a tap flash during a drag is noise. */
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+/**
+ * Required, not cosmetic. The browser's native image drag fires on pointerdown
+ * over an `<img>` and takes the pointer with it, so without this the deck's
+ * cards simply refuse to move when a drag starts on the cover art — which is
+ * almost every drag.
+ */
+img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* ----------------------------------------------------------- safe areas */
+
+/**
+ * `viewport-fit=cover` is set, so the page extends under the home indicator and
+ * the notch. Without these the bottom nav's labels sit *behind* the indicator on
+ * every modern iPhone, and a fixed scroll padding under it is wrong by exactly
+ * the height of the inset.
+ */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.px-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/** Clears the fixed bottom nav, plus whatever the device puts underneath it. */
+.pb-nav {
+  padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+}
+
+/* The nav is `sm:hidden`, so its scroll padding must stop at the same breakpoint. */
+@media (min-width: 40rem) {
+  .pb-nav {
+    padding-bottom: 0;
+  }
+}
+
+/* --------------------------------------------------------- touch targets */
+
+/**
+ * Extends a control's *hit* area to 48px without changing how big it looks.
+ *
+ * The filter chips are deliberately small — they are filters, not the point of
+ * the screen — but they sit in a horizontal scroller where a missed tap becomes
+ * an accidental drag. Growing them visually would make the filter bar shout
+ * louder than the library it filters, so only the touch region grows.
+ *
+ * The pseudo-element carries the hit area rather than padding on the parent, so
+ * the expansion cannot reflow the row.
+ */
+.tap-48 {
+  position: relative;
+}
+
+.tap-48::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 48px;
+  transform: translateY(-50%);
+}
+
+/* On a mouse the invisible overlap is pure downside: it fires hover early and
+   can cover the neighbouring control. */
+@media (hover: hover) and (pointer: fine) {
+  .tap-48::after {
+    content: none;
+  }
+}
+
+/* --------------------------------------------------------- deck landscape */
+
+/**
+ * The deck sizes itself to the viewport so the card and the action row are both
+ * reachable without scrolling. In landscape on a phone that leaves ~380px minus
+ * the top bar and the action row, which compresses the cover art — the entire
+ * basis for recognising a game — into a letterbox.
+ *
+ * Below that height the deck stops being a fixed-height layout and becomes a
+ * scrolling one. Only the "everything fits" guarantee is traded away, and at
+ * that height it was not being honoured anyway.
+ */
+.deck-shell {
+  min-height: 100%;
+}
+
+.deck-stack {
+  min-height: 0;
+  flex: 1 1 0%;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .deck-stack {
+    min-height: 280px;
+  }
+}
+
+/* ---------------------------------------------------------------- focus */
+
+/**
+ * One focus treatment everywhere, never removed — only replaced. The offset
+ * keeps it legible against both the near-black chrome and an arbitrarily bright
+ * piece of cover art.
+ */
+:focus-visible {
+  outline: 2px solid #7cf03d;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* --------------------------------------------------------------- motion */
+
+/**
+ * Honoured two ways: the OS setting, and an in-app toggle that stamps
+ * `data-reduce-motion` on the root. Both must work — someone may want the deck
+ * calm without changing their whole system.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+:root[data-reduce-motion='true'] *,
+:root[data-reduce-motion='true'] *::before,
+:root[data-reduce-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* ---------------------------------------------------------------- shapes */
+
+/**
+ * The chamfer — top-left and bottom-right, cut at a consistent scale across
+ * cards, sheets and primary buttons. Reads as a cartridge edge without a single
+ * pixel-art cliché.
+ */
+.clip-card {
+  clip-path: polygon(
+    20px 0,
+    100% 0,
+    100% calc(100% - 20px),
+    calc(100% - 20px) 100%,
+    0 100%,
+    0 20px
+  );
+}
+
+.clip-card-sm {
+  clip-path: polygon(
+    10px 0,
+    100% 0,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    0 100%,
+    0 10px
+  );
+}
+
+.clip-btn {
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+
+/* ------------------------------------------------------------ scrollbars */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #232830 transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #232830;
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* -------------------------------------------------------------- utilities */
+
+/**
+ * Visible to assistive technology only. The deck is an image-first surface, so
+ * a screen-reader user gets nothing from it without narration, and the
+ * narration has nowhere to live on screen.
+ */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #12151a 25%, #181c22 50%, #12151a 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}

@@ -1,0 +1,163 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Render smoke tests.
+ *
+ * The model tests cover the scoring; these cover the wiring. They exist because
+ * every failure mode they catch — a bad hook order, a missing provider, a store
+ * boot path that throws on a fresh device — is invisible to both `tsc` and the
+ * model suite, and shows up as a blank screen in front of a real person.
+ *
+ * They deliberately drive the app the way someone would: through the calibration
+ * round and into the deck, against the offline catalogue.
+ */
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { StoreProvider } from '../store/store'
+import { clearAll } from '../data/cache'
+import { Shell } from './Shell'
+
+let container: HTMLDivElement
+let root: Root
+
+beforeEach(async () => {
+  // fake-indexeddb persists for the lifetime of the module, so without this
+  // every test after the first boots already onboarded and the flow under test
+  // never runs.
+  await clearAll()
+
+  // React 19 reads this to decide whether it is in a test environment.
+  ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+})
+
+/** Renders and lets the store's async boot settle. */
+async function mount() {
+  await act(async () => {
+    root.render(
+      <StoreProvider>
+        <Shell />
+      </StoreProvider>,
+    )
+  })
+  // The load effect awaits IndexedDB; one more tick lets its setState land.
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50))
+  })
+}
+
+const text = () => container.textContent ?? ''
+
+function buttonWith(label: string): HTMLButtonElement {
+  const buttons = [...container.querySelectorAll('button')]
+  const want = label.toLowerCase()
+  const textOf = (b: Element) => (b.textContent ?? '').trim().toLowerCase()
+
+  // Exact first. "You" and "For you" are both real tabs, and a substring match
+  // silently picks the wrong one.
+  const found = buttons.find((b) => textOf(b) === want) ?? buttons.find((b) => textOf(b).includes(want))
+
+  if (!found) throw new Error(`No button matching "${label}". Saw: ${text().slice(0, 300)}`)
+  return found as HTMLButtonElement
+}
+
+const click = async (el: HTMLElement) => {
+  await act(async () => {
+    el.click()
+    await new Promise((r) => setTimeout(r, 30))
+  })
+}
+
+describe('app', () => {
+  it('boots to onboarding on a fresh device without throwing', async () => {
+    await mount()
+    expect(text()).toContain('Rebuild what you have played')
+  })
+
+  it('can skip straight to the deck', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    // The deck's action row is the load-bearing bit — if the store or the
+    // ranking pass threw, this is empty.
+    expect(text()).toContain('in the queue')
+    expect(text()).toContain('Played')
+    expect(text()).toContain('Never')
+  })
+
+  it('deals actual cards from the offline catalogue', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    const queue = /(\d+) in the queue/.exec(text())
+    expect(queue).toBeTruthy()
+    expect(Number(queue![1])).toBeGreaterThan(20)
+  })
+
+  it('answering a card advances the deck', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    const before = Number(/(\d+) in the queue/.exec(text())![1])
+
+    await click(buttonWith('Played'))
+
+    const after = Number(/(\d+) in the queue/.exec(text())![1])
+    expect(after).toBe(before - 1)
+  })
+
+  it('undo puts the card back', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    const before = Number(/(\d+) in the queue/.exec(text())![1])
+
+    await click(buttonWith('Played'))
+    await click(buttonWith('Undo'))
+
+    expect(Number(/(\d+) in the queue/.exec(text())![1])).toBe(before)
+  })
+
+  it('runs the calibration round and lands on the deck', async () => {
+    await mount()
+    await click(buttonWith('Start'))
+
+    expect(text()).toContain('Have you played this?')
+
+    // Answer every probe. The round ends when the last one is answered, and
+    // the app should be on the deck rather than stuck on a spent question.
+    for (let i = 0; i < 30; i++) {
+      if (!text().includes('Have you played this?')) break
+      await click(buttonWith(i % 3 === 0 ? 'No' : 'Yes'))
+    }
+
+    expect(text()).not.toContain('Have you played this?')
+    expect(text()).toContain('in the queue')
+  })
+
+  it('reaches every tab without crashing', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+
+    for (const tab of ['Library', 'For you', 'You']) {
+      await click(buttonWith(tab))
+      expect(text().length).toBeGreaterThan(50)
+    }
+
+    // The profile screen renders the fitted model, which is the most likely
+    // place for a divide-by-zero or an undefined read on a fresh account.
+    await click(buttonWith('You'))
+    expect(text()).toContain('What we worked out')
+  })
+
+  it('For You holds off until there is enough to go on', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    await click(buttonWith('For you'))
+    expect(text()).toContain('Not enough to go on yet')
+  })
+})

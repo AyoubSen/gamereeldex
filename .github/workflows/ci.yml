@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -b
+      - run: npm run lint
+      - run: npm test
+      - run: npx vite build
+      - run: npm ci --prefix worker
+      - run: npm run worker:check
+
+  # `npm run verify` is deliberately absent. It hits the live IGDB API and
+  # spends the token's rate budget; it is a design check to run by hand when the
+  # data assumptions change, not a regression gate.
