@@ -313,7 +313,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!state.ready) return
-    setState((s) => ({ ...s, deck: rebuildDeck(s.pool, s.statuses, viewer) }))
+    setState((s) => {
+      const ranked = rebuildDeck(s.pool, s.statuses, viewer)
+      const rankedById = new Map(ranked.map((game) => [game.id, game]))
+      const preserved = s.deck
+        .slice(0, 3)
+        .map((game) => rankedById.get(game.id))
+        .filter((game): game is Game => Boolean(game))
+      const preservedIds = new Set(preserved.map((game) => game.id))
+
+      // Refit and catalogue updates may reorder the queue, but the card already
+      // revealed underneath an answer must not disappear before it is seen.
+      // Keep the visible stack, not just its head: swipes expose the second card
+      // for 170ms before the departing card is actually removed.
+      const deck = [...preserved, ...ranked.filter((game) => !preservedIds.has(game.id))]
+      return { ...s, deck }
+    })
     // Rebuilt when the pool grows or the fit moves — not on every answer. An
     // answer removes one card from the front, which `answer` does directly.
   }, [state.ready, state.pool, viewer, rebuildDeck])

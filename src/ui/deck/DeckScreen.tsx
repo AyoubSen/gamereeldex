@@ -28,7 +28,7 @@ const ACTIONS: Exclude<GameStatus, 'unresolved'>[] = [
 export function DeckScreen() {
   const { deck, pool, statuses, sentiments, answer, undo, history, loadingDeck, error, dismissError, prefs } = useStore()
   const [narration, setNarration] = useState('')
-  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [detailsGame, setDetailsGame] = useState<Game | null>(null)
   const [pendingPlayed, setPendingPlayed] = useState<Game | null>(null)
   const [cardRevision, setCardRevision] = useState(0)
 
@@ -49,6 +49,10 @@ export function DeckScreen() {
     if (gestureTimer.current !== undefined) window.clearTimeout(gestureTimer.current)
   }, [])
 
+  useEffect(() => {
+    if (detailsGame && current?.id !== detailsGame.id) setDetailsGame(null)
+  }, [current?.id, detailsGame])
+
   const commit = useCallback(
     (gameId: string, status: GameStatus, sentiment?: Sentiment) => {
       const game = pool[gameId]
@@ -67,7 +71,7 @@ export function DeckScreen() {
       if (pendingAnswer.current) return
       if (status === 'played' && sentiment === undefined) {
         pendingAnswer.current = gameId
-        setDetailsOpen(false)
+        setDetailsGame(null)
         setPendingPlayed(current)
         return
       }
@@ -83,7 +87,7 @@ export function DeckScreen() {
       const game = pool[gameId]
       if (!game) return
       pendingAnswer.current = gameId
-      setDetailsOpen(false)
+      setDetailsGame(null)
       setPendingPlayed(game)
       return
     }
@@ -115,6 +119,7 @@ export function DeckScreen() {
   /* Keyboard parity with every gesture, plus the one there is no gesture for. */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.repeat) return
       if (pendingPlayed || pendingAnswer.current) return
       const target = e.target as HTMLElement | null
       if (target instanceof Element && target.closest('[role="dialog"]')) return
@@ -205,7 +210,7 @@ export function DeckScreen() {
           const meta = STATUS_META[status]
           return (
             <button
-              key={status}
+              key={`${status}:${current?.id ?? ''}`}
               type="button"
               disabled={!current}
               onClick={() => current && requestAnswer(current.id, status)}
@@ -233,7 +238,7 @@ export function DeckScreen() {
       <div className="mt-3 flex items-center justify-between gap-2 text-xs text-ink-400">
         <span className="font-mono">{deck.length} in the queue</span>
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="md" onClick={() => setDetailsOpen(true)} disabled={!current}>
+          <Button key={current?.id} variant="ghost" size="md" onClick={() => current && setDetailsGame(current)} disabled={!current}>
             Details
           </Button>
           <Button
@@ -248,11 +253,11 @@ export function DeckScreen() {
       </div>
 
       <GameDetails
-        game={current ?? null}
-        status={current ? (statuses[current.id] ?? 'unresolved') : undefined}
-        sentiment={current ? sentiments[current.id] : undefined}
-        open={detailsOpen}
-        onClose={() => setDetailsOpen(false)}
+        game={detailsGame}
+        status={detailsGame ? (statuses[detailsGame.id] ?? 'unresolved') : undefined}
+        sentiment={detailsGame ? sentiments[detailsGame.id] : undefined}
+        open={Boolean(detailsGame)}
+        onClose={() => setDetailsGame(null)}
         onAnswer={requestAnswer}
         closeOnAnswer
       />

@@ -26,13 +26,35 @@ import { STATUS_META, alpha, platformSummary, tintOf, yearLabel } from '../theme
 
 const SWIPE_DISTANCE = 108
 const SWIPE_VELOCITY = 500
+const FLICK_MIN_DISTANCE = 24
 
 type Direction = 'right' | 'left' | 'up'
+
+type Point = { x: number; y: number }
 
 const DIRECTION_STATUS: Record<Direction, GameStatus> = {
   right: 'played',
   left: 'not_played',
   up: 'want_to_play',
+}
+
+export function swipeDirection(offset: Point, velocity: Point): Direction | null {
+  if (Math.abs(offset.y) > Math.abs(offset.x)) {
+    if (
+      offset.y < -SWIPE_DISTANCE ||
+      (offset.y < -FLICK_MIN_DISTANCE && velocity.y < -SWIPE_VELOCITY)
+    ) return 'up'
+  } else {
+    if (
+      offset.x > SWIPE_DISTANCE ||
+      (offset.x > FLICK_MIN_DISTANCE && velocity.x > SWIPE_VELOCITY)
+    ) return 'right'
+    if (
+      offset.x < -SWIPE_DISTANCE ||
+      (offset.x < -FLICK_MIN_DISTANCE && velocity.x < -SWIPE_VELOCITY)
+    ) return 'left'
+  }
+  return null
 }
 
 export function DeckCard({
@@ -91,12 +113,8 @@ export function DeckCard({
     // Vertical only wins when it clearly dominates. Otherwise a slightly
     // upward-angled right swipe — which is how most people flick — lands on
     // "want to play" instead of "played".
-    if (Math.abs(offset.y) > Math.abs(offset.x)) {
-      if (offset.y < -SWIPE_DISTANCE || velocity.y < -SWIPE_VELOCITY) return commit('up')
-    } else {
-      if (offset.x > SWIPE_DISTANCE || velocity.x > SWIPE_VELOCITY) return commit('right')
-      if (offset.x < -SWIPE_DISTANCE || velocity.x < -SWIPE_VELOCITY) return commit('left')
-    }
+    const direction = swipeDirection(offset, velocity)
+    if (direction) return commit(direction)
 
     if (shouldReduceMotion) {
       x.set(0)

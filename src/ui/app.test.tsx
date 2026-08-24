@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { StoreProvider } from '../store/store'
 import { clearAll } from '../data/cache'
 import { Shell } from './Shell'
+import { swipeDirection } from './deck/DeckCard'
 
 let container: HTMLDivElement
 let root: Root
@@ -117,6 +118,18 @@ describe('app', () => {
     expect(after).toBe(before - 1)
   })
 
+  it('keeps the already-visible next card on top when the viewer refits', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    for (let i = 0; i < 9; i++) await click(buttonWith('Never'))
+
+    const next = container.querySelectorAll('article h2')[1]?.textContent
+    expect(next).toBeTruthy()
+    await click(buttonWith('Never'))
+
+    expect(container.querySelector('.deck-card-live h2')?.textContent).toBe(next)
+  })
+
   it('saves progress and sentiment as one undoable answer', async () => {
     await mount()
     await click(buttonWith('Skip'))
@@ -174,6 +187,30 @@ describe('app', () => {
     await click(buttonWith('Library'))
 
     expect(text()).toContain('0 answered')
+  })
+
+  it('ignores keyboard auto-repeat after one answer', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    const before = Number(/(\d+) in the queue/.exec(text())![1])
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', repeat: true }))
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+
+    expect(Number(/(\d+) in the queue/.exec(text())![1])).toBe(before - 1)
+  })
+
+  it('does not treat tiny fast touch movement as a swipe', () => {
+    expect(swipeDirection({ x: 12, y: 2 }, { x: 900, y: 0 })).toBeNull()
+    expect(swipeDirection({ x: -8, y: 3 }, { x: -900, y: 0 })).toBeNull()
+    expect(swipeDirection({ x: 2, y: -12 }, { x: 0, y: -900 })).toBeNull()
+    expect(swipeDirection({ x: 25, y: 2 }, { x: 900, y: 0 })).toBe('right')
   })
 
   it('runs the calibration round and lands on the deck', async () => {
