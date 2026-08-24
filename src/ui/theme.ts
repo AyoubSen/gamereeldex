@@ -4,11 +4,12 @@ import type { Game, GameStatus, PlatformFamily, Sentiment } from '../types'
 
 export const STATUS_META: Record<
   Exclude<GameStatus, 'unresolved'>,
-  { label: string; short: string; color: string; verb: string; key: string }
+  { label: string; short: string; description: string; color: string; verb: string; key: string }
 > = {
   played: {
     label: 'Played some',
     short: 'Played',
+    description: 'Played part of it; no decision about continuing.',
     color: 'var(--color-played)',
     verb: 'Mark as played',
     key: '→',
@@ -16,6 +17,7 @@ export const STATUS_META: Record<
   want_to_play: {
     label: 'Want to play',
     short: 'Want',
+    description: 'Haven\'t started it, but plan to.',
     color: 'var(--color-want)',
     verb: 'Mark as want to play',
     key: '↑',
@@ -23,6 +25,7 @@ export const STATUS_META: Record<
   playing: {
     label: 'Playing now',
     short: 'Playing',
+    description: 'Actively playing it now.',
     color: 'var(--color-playing)',
     verb: 'Mark as playing now',
     key: '',
@@ -30,6 +33,7 @@ export const STATUS_META: Record<
   paused: {
     label: 'Paused',
     short: 'Paused',
+    description: 'Taking a break and plan to return.',
     color: 'var(--color-paused)',
     verb: 'Mark as paused',
     key: '',
@@ -37,6 +41,7 @@ export const STATUS_META: Record<
   dropped: {
     label: 'Dropped',
     short: 'Dropped',
+    description: 'Stopped and don\'t plan to continue.',
     color: 'var(--color-dropped)',
     verb: 'Mark as dropped',
     key: '',
@@ -44,6 +49,7 @@ export const STATUS_META: Record<
   completed: {
     label: 'Completed',
     short: 'Completed',
+    description: 'Finished the game.',
     color: 'var(--color-completed)',
     verb: 'Mark as completed',
     key: '',
@@ -51,20 +57,23 @@ export const STATUS_META: Record<
   not_interested: {
     label: 'Not interested',
     short: 'No interest',
+    description: 'Haven\'t played it and don\'t want to.',
     color: 'var(--color-not-interested)',
     verb: 'Mark as not interested',
     key: '',
   },
   unsure: {
     label: 'Not sure',
-    short: 'Unsure',
+    short: 'Not sure',
+    description: 'Not sure whether you\'ve played it.',
     color: 'var(--color-unsure)',
-    verb: 'Mark as not sure',
+    verb: 'Not sure if you played it',
     key: '?',
   },
   not_played: {
     label: 'Never played',
     short: 'Never',
+    description: 'Haven\'t played it.',
     color: 'var(--color-never)',
     verb: 'Mark as never played',
     key: '←',

@@ -166,10 +166,10 @@ function StatusEditor({
   return (
     <div className="space-y-4 border-y border-ink-800 py-4">
       <StatusGroup label="Progress" statuses={PLAYED_STATUSES} selected={status} onChoose={onChoose} />
-      <StatusGroup label="Intent" statuses={UNPLAYED_STATUSES} selected={status} onChoose={onChoose} />
+      <StatusGroup label="Not played / unsure" statuses={UNPLAYED_STATUSES} selected={status} onChoose={onChoose} />
       {supportsSentiment(status) && (
-        <div>
-          <p className="mb-2 font-mono text-[11px] tracking-wide text-ink-400 uppercase">Feeling</p>
+        <fieldset>
+          <legend className="mb-2 font-mono text-[11px] tracking-wide text-ink-400 uppercase">Feeling</legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {SENTIMENTS.map((next) => {
               const meta = SENTIMENT_META[next]
@@ -191,7 +191,7 @@ function StatusEditor({
               )
             })}
           </div>
-        </div>
+        </fieldset>
       )}
     </div>
   )
@@ -209,8 +209,8 @@ function StatusGroup({
   onChoose: (status: GameStatus) => void
 }) {
   return (
-    <div>
-      <p className="mb-2 font-mono text-[11px] tracking-wide text-ink-400 uppercase">{label}</p>
+    <fieldset>
+      <legend className="mb-2 font-mono text-[11px] tracking-wide text-ink-400 uppercase">{label}</legend>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {statuses.map((next) => {
           const meta = STATUS_META[next]
@@ -220,19 +220,20 @@ function StatusGroup({
               type="button"
               aria-pressed={selected === next}
               onClick={() => onChoose(next)}
-              className="clip-btn min-h-11 border px-2 text-xs font-bold transition-colors"
+              className="clip-btn min-h-20 border px-3 py-2 text-left transition-colors"
               style={{
                 color: meta.color,
                 borderColor: `color-mix(in srgb, ${meta.color} ${selected === next ? 70 : 35}%, transparent)`,
                 background: `color-mix(in srgb, ${meta.color} ${selected === next ? 18 : 7}%, transparent)`,
               }}
             >
-              {meta.label}
+              <span className="block text-xs font-bold">{meta.label}</span>
+              <span className="mt-1 block text-[11px] leading-snug text-ink-300">{meta.description}</span>
             </button>
           )
         })}
       </div>
-    </div>
+    </fieldset>
   )
 }
 

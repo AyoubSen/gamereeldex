@@ -19,6 +19,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npx vite build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
       - run: npm ci --prefix worker
       - run: npm run worker:check
 

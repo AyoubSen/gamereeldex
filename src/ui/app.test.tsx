@@ -161,6 +161,19 @@ describe('app', () => {
     expect(text()).toContain('0 answered')
   })
 
+  it('explains ambiguous lifecycle choices where they are selected', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    await click(buttonWith('Played'))
+
+    expect(text()).toContain('Played part of it; no decision about continuing.')
+    expect(text()).toContain('Taking a break and plan to return.')
+
+    await click(buttonWith('Cancel'))
+    await click(buttonWith('Details'))
+    expect(text()).toContain("Not sure whether you've played it.")
+  })
+
   it('undo puts the card back', async () => {
     await mount()
     await click(buttonWith('Skip'))

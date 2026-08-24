@@ -6,3 +6,6 @@ dist-ssr
 *.local
 *.tsbuildinfo
 .DS_Store
+playwright-report
+test-results
+blob-report

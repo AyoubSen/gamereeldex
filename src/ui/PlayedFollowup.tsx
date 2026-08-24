@@ -72,14 +72,15 @@ export function PlayedFollowup({
                   ref={status === PROGRESS[0] ? firstChoice : undefined}
                   type="button"
                   onClick={() => setProgress(status)}
-                  className="clip-btn min-h-14 border px-3 text-sm font-bold transition-colors last:col-span-2"
+                  className="clip-btn flex min-h-20 flex-col justify-center border px-3 py-3 text-left transition-colors last:col-span-2"
                   style={{
                     color: meta.color,
                     borderColor: `color-mix(in srgb, ${meta.color} 42%, transparent)`,
                     background: `color-mix(in srgb, ${meta.color} 8%, transparent)`,
                   }}
                 >
-                  {meta.label}
+                  <span className="text-sm font-bold">{meta.label}</span>
+                  <span className="mt-1 text-[11px] leading-snug text-ink-300">{meta.description}</span>
                 </button>
               )
             })}
