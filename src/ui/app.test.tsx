@@ -272,7 +272,87 @@ describe('app', () => {
     await mount()
     await click(buttonWith('Skip'))
     await click(buttonWith('For you'))
+    expect(text()).toContain('Pick my next game')
     expect(text()).toContain('Not enough to go on yet')
+  })
+
+  it('starts a Want to play pick through the existing Playing lifecycle', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    await click(buttonWith('Want'))
+    await click(buttonWith('For you'))
+    await click(buttonWith('Choose for me'))
+
+    expect(text()).toContain('You saved this to play later.')
+    await click(buttonWith('Start this'))
+    await click(buttonWith('Library'))
+
+    expect(buttonWith('In progress 1')).toBeTruthy()
+    expect(text()).toContain('Playing')
+    expect(text()).toContain('1 answered')
+  })
+
+  it('resumes a paused pick without losing its sentiment', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    await click(buttonWith('Played'))
+    await click(buttonWith('Paused'))
+    await click(buttonWith('Loved'))
+    await click(buttonWith('For you'))
+    await click(buttonWith('Choose for me'))
+
+    expect(text()).toContain('You loved it.')
+    await click(buttonWith('Resume this'))
+    await click(buttonWith('Library'))
+
+    expect(text()).toContain('Playing')
+    expect(text()).toContain('Loved')
+    expect(text()).toContain('1 answered')
+  })
+
+  it('does not record another answer when keeping an already-playing pick', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    await click(buttonWith('Played'))
+    await click(buttonWith('Playing now'))
+    await click(buttonWith('Skip for now'))
+    await click(buttonWith('For you'))
+    await click(buttonWith('Choose for me'))
+    await click(buttonWith('Keep playing'))
+    await click(buttonWith('Library'))
+
+    expect(text()).toContain('1 answered')
+    expect(buttonWith('In progress 1')).toBeTruthy()
+  })
+
+  it('moves through picker choices without changing lifecycle data', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    await click(buttonWith('Want'))
+    await click(buttonWith('Want'))
+    await click(buttonWith('For you'))
+    await click(buttonWith('Choose for me'))
+    await click(buttonWith('Another pick'))
+    await click(container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!)
+    await click(buttonWith('Library'))
+
+    expect(text()).toContain('2 answered')
+    expect(buttonWith('Want to play 2')).toBeTruthy()
+  })
+
+  it('starts an existing recommendation from the picker', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    for (let i = 0; i < 5; i++) await markPlayedSome()
+    await click(buttonWith('For you'))
+    await click(buttonWith('Choose for me'))
+
+    expect(text()).toContain('Recommended')
+    await click(buttonWith('Start this'))
+    await click(buttonWith('Library'))
+
+    expect(text()).toContain('6 answered')
+    expect(buttonWith('In progress 1')).toBeTruthy()
   })
 
   it('lets an older library answer be corrected', async () => {

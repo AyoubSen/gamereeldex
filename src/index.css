@@ -339,3 +339,14 @@ img {
   background-size: 200% 100%;
   animation: shimmer 1.6s linear infinite;
 }
+
+@keyframes picker-candidate-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+.picker-candidate {
+  animation: picker-candidate-in 160ms ease-out;
+}

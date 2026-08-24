@@ -8,6 +8,7 @@ import { Cover } from './Cover'
 import { STATUS_META, yearLabel } from './theme'
 import { GameDetails } from './GameDetails'
 import { PlayedFollowup } from './PlayedFollowup'
+import { NextGamePicker } from './NextGamePicker'
 
 /** How many played games seed the similar-games lookup. */
 const SEED_COUNT = 6
@@ -18,6 +19,7 @@ export function ForYouScreen() {
     pool,
     statuses,
     sentiments,
+    history,
     viewer,
     addGames,
     answer,
@@ -28,6 +30,7 @@ export function ForYouScreen() {
   const [loading, setLoading] = useState(false)
   const [enrichmentFailed, setEnrichmentFailed] = useState(false)
   const [selected, setSelected] = useState<Game | null>(null)
+  const [pickerDetails, setPickerDetails] = useState<Game | null>(null)
   const [pendingPlayed, setPendingPlayed] = useState<Game | null>(null)
 
   /**
@@ -81,73 +84,85 @@ export function ForYouScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedKey, signalCount])
 
-  const rails = useMemo(() => {
-    const recs = recommend({
-      profile,
-      pool: Object.values(pool),
-      statuses,
-      viewer,
-      seeded,
-      dismissedRecommendationIds,
-    })
-    return buildRails(recs, viewer, profile)
-  }, [profile, pool, statuses, viewer, seeded, dismissedRecommendationIds])
-
-  if (signalCount < MIN_PLAYED_FOR_RECS) {
-    return (
-      <div className="mx-auto w-full max-w-4xl px-4 py-5 pb-nav">
-        <SectionTitle>For you</SectionTitle>
-        <EmptyState
-          title="Not enough to go on yet"
-          body={`Add progress or a positive feeling to ${MIN_PLAYED_FOR_RECS - signalCount} more game${
-            MIN_PLAYED_FOR_RECS - signalCount === 1 ? '' : 's'
-          } and this page will fill up. Guessing from fewer would just be guessing.`}
-        />
-      </div>
-    )
-  }
+  const recommendations = useMemo(
+    () =>
+      recommend({
+        profile,
+        pool: Object.values(pool),
+        statuses,
+        viewer,
+        seeded,
+        dismissedRecommendationIds,
+      }),
+    [profile, pool, statuses, viewer, seeded, dismissedRecommendationIds],
+  )
+  const rails = useMemo(
+    () => buildRails(recommendations, viewer, profile),
+    [recommendations, viewer, profile],
+  )
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-5 pb-nav">
       <SectionTitle hint={`from ${profile.playedCount} played`}>For you</SectionTitle>
 
-      {enrichmentFailed && (
-        <div className="mb-5">
-          <Banner>Showing recommendations from games already on this device.</Banner>
-        </div>
-      )}
+      <NextGamePicker
+        pool={pool}
+        statuses={statuses}
+        sentiments={sentiments}
+        history={history}
+        recommendations={recommendations}
+        onPlay={(game) => answer(game.id, 'playing', sentiments[game.id])}
+        onOpenDetails={setPickerDetails}
+      />
 
-      {loading && rails.length === 0 && <Spinner label="Working out what fits" />}
-
-      {!loading && rails.length === 0 && (
+      {signalCount < MIN_PLAYED_FOR_RECS ? (
         <EmptyState
-          title="Nothing to suggest yet"
-          body="Keep swiping — there is not enough in the pool that matches what you have played."
+          title="Not enough to go on yet"
+          body={`Add progress or a positive feeling to ${MIN_PLAYED_FOR_RECS - signalCount} more game${
+            MIN_PLAYED_FOR_RECS - signalCount === 1 ? '' : 's'
+          } and recommendations will fill up. Guessing from fewer would just be guessing.`}
         />
-      )}
-
-      <div className="space-y-8">
-        {rails.map((rail) => (
-          <section key={rail.id}>
-            <div className="mb-3">
-              <h2 className="text-base font-bold">{rail.title}</h2>
-              <p className="text-xs text-ink-400">{rail.subtitle}</p>
+      ) : (
+        <>
+          {enrichmentFailed && (
+            <div className="mb-5">
+              <Banner>Showing recommendations from games already on this device.</Banner>
             </div>
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-              {rail.items.map((rec) => (
-                <RecCard
-                  key={rec.game.id}
-                  rec={rec}
-                  onOpen={setSelected}
-                  onAnswer={answer}
-                  onPlayed={setPendingPlayed}
-                  onDismiss={dismissRecommendation}
-                />
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
+          )}
+
+          {loading && rails.length === 0 && <Spinner label="Working out what fits" />}
+
+          {!loading && rails.length === 0 && (
+            <EmptyState
+              title="Nothing to suggest yet"
+              body="Keep swiping — there is not enough in the pool that matches what you have played."
+            />
+          )}
+
+          <div className="space-y-8">
+            {rails.map((rail) => (
+              <section key={rail.id}>
+                <div className="mb-3">
+                  <h2 className="text-base font-bold">{rail.title}</h2>
+                  <p className="text-xs text-ink-400">{rail.subtitle}</p>
+                </div>
+                <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                  {rail.items.map((rec) => (
+                    <RecCard
+                      key={rec.game.id}
+                      rec={rec}
+                      onOpen={setSelected}
+                      onAnswer={answer}
+                      onPlayed={setPendingPlayed}
+                      onDismiss={dismissRecommendation}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        </>
+      )}
 
       <GameDetails
         game={selected}
@@ -157,6 +172,15 @@ export function ForYouScreen() {
         onClose={() => setSelected(null)}
         onAnswer={answer}
         onDismiss={dismissRecommendation}
+      />
+
+      <GameDetails
+        game={pickerDetails}
+        status={pickerDetails ? (statuses[pickerDetails.id] ?? 'unresolved') : undefined}
+        sentiment={pickerDetails ? sentiments[pickerDetails.id] : undefined}
+        open={Boolean(pickerDetails)}
+        onClose={() => setPickerDetails(null)}
+        onAnswer={answer}
       />
 
       <PlayedFollowup
