@@ -1,35 +1,47 @@
-import type { Game, GameStatus } from '../types'
+import type { Game, GameStatus, Sentiment } from '../types'
 import { Cover } from './Cover'
-import { Button, Chip, Dialog, StatusChip } from './primitives'
-import { STATUS_META, platformSummary, yearLabel } from './theme'
+import { Button, Chip, Dialog, SentimentChip, StatusChip } from './primitives'
+import { SENTIMENT_META, STATUS_META, platformSummary, yearLabel } from './theme'
 
-const STATUSES: Exclude<GameStatus, 'unresolved'>[] = [
+const PLAYED_STATUSES: Exclude<GameStatus, 'unresolved'>[] = [
+  'playing',
   'played',
-  'backlog',
+  'paused',
+  'dropped',
+  'completed',
+]
+const UNPLAYED_STATUSES: Exclude<GameStatus, 'unresolved'>[] = [
   'not_played',
+  'want_to_play',
+  'not_interested',
   'unsure',
 ]
+const SENTIMENTS: Sentiment[] = ['loved', 'liked', 'mixed', 'disliked']
 
 export function GameDetails({
   game,
   status = 'unresolved',
+  sentiment,
   open,
   onClose,
   onAnswer,
   onDismiss,
+  closeOnAnswer = false,
 }: {
   game: Game | null
   status?: GameStatus
+  sentiment?: Sentiment
   open: boolean
   onClose: () => void
-  onAnswer: (gameId: string, status: GameStatus) => void
+  onAnswer: (gameId: string, status: GameStatus, sentiment?: Sentiment) => void
   onDismiss?: (gameId: string) => void
+  closeOnAnswer?: boolean
 }) {
   if (!game) return null
 
-  const choose = (next: GameStatus) => {
-    onAnswer(game.id, next)
-    onClose()
+  const choose = (next: GameStatus, nextSentiment?: Sentiment) => {
+    onAnswer(game.id, next, nextSentiment)
+    if (closeOnAnswer) onClose()
   }
 
   return (
@@ -38,32 +50,15 @@ export function GameDetails({
       onClose={onClose}
       title={game.name}
       footer={
-        <div className="space-y-3">
-          <p className="font-mono text-[11px] tracking-wide text-ink-400 uppercase">Set status</p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {STATUSES.map((next) => {
-              const meta = STATUS_META[next]
-              return (
-                <button
-                  key={next}
-                  type="button"
-                  aria-pressed={status === next}
-                  onClick={() => choose(next)}
-                  className="clip-btn min-h-11 border px-2 text-xs font-bold transition-colors"
-                  style={{
-                    color: meta.color,
-                    borderColor: `color-mix(in srgb, ${meta.color} ${status === next ? 70 : 35}%, transparent)`,
-                    background: `color-mix(in srgb, ${meta.color} ${status === next ? 18 : 7}%, transparent)`,
-                  }}
-                >
-                  {meta.short}
-                </button>
-              )
-            })}
-          </div>
-          <div className="flex flex-wrap justify-between gap-2">
+        <div className="flex flex-wrap justify-between gap-2">
             {status !== 'unresolved' ? (
-              <Button variant="ghost" onClick={() => choose('unresolved')}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  choose('unresolved')
+                  onClose()
+                }}
+              >
                 Return to deck
               </Button>
             ) : (
@@ -80,7 +75,7 @@ export function GameDetails({
                 Dismiss suggestion
               </Button>
             )}
-          </div>
+            <Button onClick={onClose}>Done</Button>
         </div>
       }
     >
@@ -92,8 +87,18 @@ export function GameDetails({
         <div className="flex flex-wrap items-center gap-2">
           <Chip>{yearLabel(game)}</Chip>
           {status !== 'unresolved' && <StatusChip status={status} />}
+          <SentimentChip sentiment={sentiment} />
           {game.rating > 0 && <Chip tone="muted">{Math.round(game.rating)}/100</Chip>}
         </div>
+
+        <StatusEditor
+          status={status}
+          sentiment={sentiment}
+          onChoose={(next) =>
+            choose(next, supportsSentiment(next) ? sentiment : undefined)
+          }
+          onSentiment={(next) => choose(status, sentiment === next ? undefined : next)}
+        />
 
         {game.summary ? (
           <p className="text-sm leading-relaxed text-ink-200">{game.summary}</p>
@@ -145,4 +150,92 @@ export function GameDetails({
       </div>
     </Dialog>
   )
+}
+
+function StatusEditor({
+  status,
+  sentiment,
+  onChoose,
+  onSentiment,
+}: {
+  status: GameStatus
+  sentiment?: Sentiment
+  onChoose: (status: GameStatus) => void
+  onSentiment: (sentiment: Sentiment) => void
+}) {
+  return (
+    <div className="space-y-4 border-y border-ink-800 py-4">
+      <StatusGroup label="Progress" statuses={PLAYED_STATUSES} selected={status} onChoose={onChoose} />
+      <StatusGroup label="Intent" statuses={UNPLAYED_STATUSES} selected={status} onChoose={onChoose} />
+      {supportsSentiment(status) && (
+        <div>
+          <p className="mb-2 font-mono text-[11px] tracking-wide text-ink-400 uppercase">Feeling</p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {SENTIMENTS.map((next) => {
+              const meta = SENTIMENT_META[next]
+              return (
+                <button
+                  key={next}
+                  type="button"
+                  aria-pressed={sentiment === next}
+                  onClick={() => onSentiment(next)}
+                  className="clip-btn min-h-11 border px-2 text-xs font-bold transition-colors"
+                  style={{
+                    color: meta.color,
+                    borderColor: `color-mix(in srgb, ${meta.color} ${sentiment === next ? 70 : 35}%, transparent)`,
+                    background: `color-mix(in srgb, ${meta.color} ${sentiment === next ? 18 : 7}%, transparent)`,
+                  }}
+                >
+                  {meta.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function StatusGroup({
+  label,
+  statuses,
+  selected,
+  onChoose,
+}: {
+  label: string
+  statuses: Exclude<GameStatus, 'unresolved'>[]
+  selected: GameStatus
+  onChoose: (status: GameStatus) => void
+}) {
+  return (
+    <div>
+      <p className="mb-2 font-mono text-[11px] tracking-wide text-ink-400 uppercase">{label}</p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {statuses.map((next) => {
+          const meta = STATUS_META[next]
+          return (
+            <button
+              key={next}
+              type="button"
+              aria-pressed={selected === next}
+              onClick={() => onChoose(next)}
+              className="clip-btn min-h-11 border px-2 text-xs font-bold transition-colors"
+              style={{
+                color: meta.color,
+                borderColor: `color-mix(in srgb, ${meta.color} ${selected === next ? 70 : 35}%, transparent)`,
+                background: `color-mix(in srgb, ${meta.color} ${selected === next ? 18 : 7}%, transparent)`,
+              }}
+            >
+              {meta.label}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function supportsSentiment(status: GameStatus): boolean {
+  return PLAYED_STATUSES.includes(status as Exclude<GameStatus, 'unresolved'>)
 }

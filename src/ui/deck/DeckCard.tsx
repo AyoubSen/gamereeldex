@@ -32,7 +32,7 @@ type Direction = 'right' | 'left' | 'up'
 const DIRECTION_STATUS: Record<Direction, GameStatus> = {
   right: 'played',
   left: 'not_played',
-  up: 'backlog',
+  up: 'want_to_play',
 }
 
 export function DeckCard({
@@ -44,7 +44,7 @@ export function DeckCard({
   game: Game
   /** Stacked position; 0 is the live card. */
   index: number
-  onAnswer: (gameId: string, status: GameStatus) => void
+  onAnswer: (gameId: string, status: GameStatus, delay: number) => boolean
   reduceMotion: boolean
 }) {
   const x = useMotionValue(0)
@@ -71,20 +71,18 @@ export function DeckCard({
 
   const commit = (direction: Direction) => {
     if (flying) return
-    setFlying(direction)
     const status = DIRECTION_STATUS[direction]
+    const delay = shouldReduceMotion ? 0 : 170
+    if (!onAnswer(game.id, status, delay)) return
+    setFlying(direction)
 
     if (shouldReduceMotion) {
-      onAnswer(game.id, status)
       return
     }
 
     const off = { right: [560, 0], left: [-560, 0], up: [0, -680] }[direction]
     void animate(x, off[0], { duration: 0.24, ease: [0.32, 0, 0.67, 0] })
     void animate(y, off[1], { duration: 0.24, ease: [0.32, 0, 0.67, 0] })
-    // Resolves before the animation finishes, so the next card is already
-    // settling as this one leaves rather than after a visible gap.
-    window.setTimeout(() => onAnswer(game.id, status), 170)
   }
 
   const onDragEnd = (_: unknown, info: PanInfo) => {
@@ -157,7 +155,7 @@ export function DeckCard({
           <>
             <Stamp opacity={rightOpacity} status="played" align="left" />
             <Stamp opacity={leftOpacity} status="not_played" align="right" />
-            <Stamp opacity={upOpacity} status="backlog" align="top" />
+            <Stamp opacity={upOpacity} status="want_to_play" align="top" />
           </>
         )}
 

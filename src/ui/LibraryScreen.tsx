@@ -1,18 +1,33 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Game, GameStatus, SortKey } from '../types'
 import { useStore } from '../store/store'
-import { Banner, Button, Chip, Dialog, EmptyState, SectionTitle, Spinner, StatusChip } from './primitives'
+import {
+  Banner,
+  Button,
+  Chip,
+  Dialog,
+  EmptyState,
+  SectionTitle,
+  SentimentChip,
+  Spinner,
+  StatusChip,
+} from './primitives'
 import { Cover } from './Cover'
 import { STATUS_META, yearLabel } from './theme'
 import { provider } from '../data/providers'
 import { GameDetails } from './GameDetails'
 
-const FILTERS: { key: GameStatus | 'all'; label: string }[] = [
+type FilterKey = 'all' | 'active' | 'completed' | 'want' | 'stopped' | 'played' | 'unplayed' | 'uncertain'
+
+const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'all', label: 'Everything' },
-  { key: 'played', label: 'Played' },
-  { key: 'backlog', label: 'Backlog' },
-  { key: 'unsure', label: 'Not sure' },
-  { key: 'not_played', label: 'Never played' },
+  { key: 'active', label: 'In progress' },
+  { key: 'completed', label: 'Completed' },
+  { key: 'want', label: 'Want to play' },
+  { key: 'stopped', label: 'Stopped' },
+  { key: 'played', label: 'Played some' },
+  { key: 'unplayed', label: 'Unplayed' },
+  { key: 'uncertain', label: 'Not sure' },
 ]
 
 const SORTS: { key: SortKey; label: string }[] = [
@@ -23,8 +38,8 @@ const SORTS: { key: SortKey; label: string }[] = [
 ]
 
 export function LibraryScreen() {
-  const { pool, statuses, history, prefs, setPrefs, answer, addGames } = useStore()
-  const [filter, setFilter] = useState<GameStatus | 'all'>('played')
+  const { pool, statuses, sentiments, history, prefs, setPrefs, answer, addGames } = useStore()
+  const [filter, setFilter] = useState<FilterKey>('all')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Game | null>(null)
   const [finding, setFinding] = useState(false)
@@ -42,7 +57,7 @@ export function LibraryScreen() {
 
     for (const [id, status] of Object.entries(statuses)) {
       if (status === 'unresolved') continue
-      if (filter !== 'all' && status !== filter) continue
+      if (!matchesFilter(status, filter)) continue
       // "Never played" is the largest group by far and the least interesting to
       // look at, so it is opt-in rather than mixed into "Everything".
       if (filter === 'all' && status === 'not_played' && !prefs.showNotPlayed) continue
@@ -68,11 +83,22 @@ export function LibraryScreen() {
   }, [pool, statuses, filter, query, prefs.showNotPlayed, prefs.librarySort, answeredAt])
 
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: 0 }
+    const c: Record<FilterKey, number> = {
+      all: 0,
+      active: 0,
+      completed: 0,
+      want: 0,
+      stopped: 0,
+      played: 0,
+      unplayed: 0,
+      uncertain: 0,
+    }
     for (const status of Object.values(statuses)) {
       if (status === 'unresolved') continue
-      c[status] = (c[status] ?? 0) + 1
       c.all++
+      for (const { key } of FILTERS) {
+        if (key !== 'all' && matchesFilter(status, key)) c[key]++
+      }
     }
     return c
   }, [statuses])
@@ -159,7 +185,10 @@ export function LibraryScreen() {
                   <p className="mt-0.5 font-mono text-[11px] text-ink-400">{yearLabel(g)}</p>
                 </div>
                 <div className="absolute top-2 right-2">
-                  <StatusChip status={statuses[g.id]} />
+                  <div className="flex flex-col items-end gap-1">
+                    <StatusChip status={statuses[g.id]} />
+                    <SentimentChip sentiment={sentiments[g.id]} />
+                  </div>
                 </div>
               </button>
             </li>
@@ -185,7 +214,10 @@ export function LibraryScreen() {
                   {g.developer ? ` · ${g.developer}` : ''}
                 </p>
               </div>
-                <StatusChip status={statuses[g.id]} />
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <StatusChip status={statuses[g.id]} />
+                  <SentimentChip sentiment={sentiments[g.id]} />
+                </div>
               </button>
             </li>
           ))}
@@ -239,12 +271,24 @@ export function LibraryScreen() {
       <GameDetails
         game={selected}
         status={selected ? (statuses[selected.id] ?? 'unresolved') : undefined}
+        sentiment={selected ? sentiments[selected.id] : undefined}
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
         onAnswer={answer}
       />
     </div>
   )
+}
+
+function matchesFilter(status: GameStatus, filter: FilterKey): boolean {
+  if (filter === 'all') return true
+  if (filter === 'active') return status === 'playing' || status === 'paused'
+  if (filter === 'completed') return status === 'completed'
+  if (filter === 'want') return status === 'want_to_play'
+  if (filter === 'stopped') return status === 'dropped'
+  if (filter === 'played') return status === 'played'
+  if (filter === 'uncertain') return status === 'unsure'
+  return status === 'not_played' || status === 'not_interested'
 }
 
 function CatalogSearchDialog({

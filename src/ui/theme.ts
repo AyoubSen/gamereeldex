@@ -1,4 +1,4 @@
-import type { Game, GameStatus, PlatformFamily } from '../types'
+import type { Game, GameStatus, PlatformFamily, Sentiment } from '../types'
 
 /** Presentation helpers. No scoring, no data access — just how things read. */
 
@@ -7,18 +7,53 @@ export const STATUS_META: Record<
   { label: string; short: string; color: string; verb: string; key: string }
 > = {
   played: {
-    label: 'Played',
+    label: 'Played some',
     short: 'Played',
     color: 'var(--color-played)',
     verb: 'Mark as played',
     key: '→',
   },
-  backlog: {
+  want_to_play: {
     label: 'Want to play',
-    short: 'Backlog',
-    color: 'var(--color-backlog)',
-    verb: 'Add to backlog',
+    short: 'Want',
+    color: 'var(--color-want)',
+    verb: 'Mark as want to play',
     key: '↑',
+  },
+  playing: {
+    label: 'Playing now',
+    short: 'Playing',
+    color: 'var(--color-playing)',
+    verb: 'Mark as playing now',
+    key: '',
+  },
+  paused: {
+    label: 'Paused',
+    short: 'Paused',
+    color: 'var(--color-paused)',
+    verb: 'Mark as paused',
+    key: '',
+  },
+  dropped: {
+    label: 'Dropped',
+    short: 'Dropped',
+    color: 'var(--color-dropped)',
+    verb: 'Mark as dropped',
+    key: '',
+  },
+  completed: {
+    label: 'Completed',
+    short: 'Completed',
+    color: 'var(--color-completed)',
+    verb: 'Mark as completed',
+    key: '',
+  },
+  not_interested: {
+    label: 'Not interested',
+    short: 'No interest',
+    color: 'var(--color-not-interested)',
+    verb: 'Mark as not interested',
+    key: '',
   },
   unsure: {
     label: 'Not sure',
@@ -34,6 +69,16 @@ export const STATUS_META: Record<
     verb: 'Mark as never played',
     key: '←',
   },
+}
+
+export const SENTIMENT_META: Record<
+  Sentiment,
+  { label: string; color: string }
+> = {
+  loved: { label: 'Loved', color: 'var(--color-loved)' },
+  liked: { label: 'Liked', color: 'var(--color-liked)' },
+  mixed: { label: 'Mixed', color: 'var(--color-mixed)' },
+  disliked: { label: 'Disliked', color: 'var(--color-disliked)' },
 }
 
 export const statusLabel = (s: GameStatus) =>

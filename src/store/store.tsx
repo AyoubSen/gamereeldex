@@ -15,6 +15,7 @@ import type {
   Filters,
   Game,
   GameStatus,
+  Sentiment,
   TasteProfile,
   Viewer,
 } from '../types'
@@ -58,7 +59,7 @@ import { SCHEMA_VERSION, type PersistedState, type StoreState } from './types'
 interface StoreValue extends StoreState {
   profile: TasteProfile
   offline: boolean
-  answer: (gameId: string, status: GameStatus) => void
+  answer: (gameId: string, status: GameStatus, sentiment?: Sentiment) => void
   undo: () => void
   setFilters: (f: Filters) => void
   setPrefs: (p: Partial<DisplayPrefs>) => void
@@ -68,6 +69,7 @@ interface StoreValue extends StoreState {
   dismissRecommendation: (gameId: string) => void
   importState: (
     statuses: Record<string, GameStatus>,
+    sentiments: Record<string, Sentiment>,
     history: AnswerRecord[],
     games: Game[],
     dismissedRecommendationIds: string[],
@@ -93,6 +95,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     onboarded: false,
     pool: {},
     statuses: {},
+    sentiments: {},
     history: [],
     dismissedRecommendationIds: [],
     filters: emptyState().filters,
@@ -130,6 +133,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return { ...s, pool, storageWarning: true }
       })
     }),
+  )
+
+  useEffect(
+    () => () => {
+      stateWriter.current.cancel()
+      poolWriter.current.cancel()
+    },
+    [],
   )
 
   /* ----------------------------------------------------------------- load */
@@ -187,6 +198,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         onboarded: persisted.onboarded,
         pool: seeded,
         statuses: persisted.statuses,
+        sentiments: persisted.sentiments,
         history: persisted.history,
         dismissedRecommendationIds: persisted.dismissedRecommendationIds,
         filters: persisted.filters,
@@ -249,7 +261,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
    */
   const refitTick = Math.floor(answeredCount / REFIT_EVERY)
   const correctionTick = useMemo(
-    () => state.history.filter((record) => record.previousStatus !== 'unresolved').length,
+    () =>
+      state.history.filter(
+        (record) => record.status !== record.previousStatus && record.previousStatus !== 'unresolved',
+      ).length,
     [state.history],
   )
 
@@ -269,8 +284,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /* ----------------------------------------------------- derived: profile */
 
   const profile = useMemo(
-    () => buildProfile(state.pool, state.statuses, state.history),
-    [state.pool, state.statuses, state.history],
+    () => buildProfile(state.pool, state.statuses, state.history, state.sentiments),
+    [state.pool, state.statuses, state.history, state.sentiments],
   )
 
   /* -------------------------------------------------------- derived: deck */
@@ -397,6 +412,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       version: SCHEMA_VERSION,
       onboarded: state.onboarded,
       statuses: state.statuses,
+      sentiments: state.sentiments,
       history: state.history,
       dismissedRecommendationIds: state.dismissedRecommendationIds,
       filters: state.filters,
@@ -406,7 +422,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       tier,
       catalogue: provider.id,
     }),
-    [state.onboarded, state.statuses, state.history, state.dismissedRecommendationIds, state.filters, state.prefs, state.calibratedViewer, cursors, tier],
+    [state.onboarded, state.statuses, state.sentiments, state.history, state.dismissedRecommendationIds, state.filters, state.prefs, state.calibratedViewer, cursors, tier],
   )
 
   useEffect(() => {
@@ -439,19 +455,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   /* -------------------------------------------------------------- actions */
 
-  const answer = useCallback((gameId: string, status: GameStatus) => {
+  const answer = useCallback((gameId: string, status: GameStatus, sentiment?: Sentiment) => {
     setState((s) => {
       const previousStatus = s.statuses[gameId] ?? 'unresolved'
-      if (previousStatus === status) return s
+      const previousSentiment = s.sentiments[gameId]
+      const nextSentiment = supportsSentiment(status) ? sentiment : undefined
+      if (previousStatus === status && previousSentiment === nextSentiment) return s
 
-      const record: AnswerRecord = { gameId, status, previousStatus, at: Date.now() }
+      const record: AnswerRecord = {
+        gameId,
+        status,
+        previousStatus,
+        ...(nextSentiment ? { sentiment: nextSentiment } : {}),
+        ...(previousSentiment ? { previousSentiment } : {}),
+        at: Date.now(),
+      }
       const statuses = { ...s.statuses }
+      const sentiments = { ...s.sentiments }
       if (status === 'unresolved') delete statuses[gameId]
       else statuses[gameId] = status
+      if (nextSentiment) sentiments[gameId] = nextSentiment
+      else delete sentiments[gameId]
 
       return {
         ...s,
         statuses,
+        sentiments,
         history: capHistory([...s.history, record]),
         dismissedRecommendationIds: s.dismissedRecommendationIds.filter((id) => id !== gameId),
         // A correction back to unresolved should be immediately askable again.
@@ -470,17 +499,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!last) return s
 
       const statuses = { ...s.statuses }
+      const sentiments = { ...s.sentiments }
       if (last.previousStatus === 'unresolved') delete statuses[last.gameId]
       else statuses[last.gameId] = last.previousStatus
+      if (last.previousSentiment) sentiments[last.gameId] = last.previousSentiment
+      else delete sentiments[last.gameId]
 
       const game = s.pool[last.gameId]
+      const deck = last.previousStatus === 'unresolved'
+        ? game && !s.deck.some((g) => g.id === game.id) ? [game, ...s.deck] : s.deck
+        : s.deck.filter((g) => g.id !== last.gameId)
       return {
         ...s,
         statuses,
+        sentiments,
         history: s.history.slice(0, -1),
-        // Back to the front, so undo puts the card the player is looking for
-        // exactly where they expect it rather than somewhere in the queue.
-        deck: game && !s.deck.some((g) => g.id === game.id) ? [game, ...s.deck] : s.deck,
+        // Only unresolved games belong in the deck. Corrections between
+        // answered states must not make the restored game askable again.
+        deck,
       }
     })
   }, [])
@@ -543,6 +579,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const importState = useCallback(
     (
       statuses: Record<string, GameStatus>,
+      sentiments: Record<string, Sentiment>,
       history: AnswerRecord[],
       games: Game[],
       dismissedRecommendationIds: string[],
@@ -552,6 +589,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ...s,
         statuses,
         history: capHistory(history),
+        sentiments,
         dismissedRecommendationIds,
         calibratedViewer,
         pool: addToPool(s.pool, games, mergeGame),
@@ -604,4 +642,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
+}
+
+function supportsSentiment(status: GameStatus): boolean {
+  return (
+    status === 'played' ||
+    status === 'playing' ||
+    status === 'paused' ||
+    status === 'dropped' ||
+    status === 'completed'
+  )
 }

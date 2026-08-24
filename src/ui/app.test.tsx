@@ -76,6 +76,12 @@ const click = async (el: HTMLElement) => {
   })
 }
 
+async function markPlayedSome() {
+  await click(buttonWith('Played'))
+  await click(buttonWith('Played some'))
+  await click(buttonWith('Skip for now'))
+}
+
 describe('app', () => {
   it('boots to onboarding on a fresh device without throwing', async () => {
     await mount()
@@ -105,10 +111,41 @@ describe('app', () => {
     await click(buttonWith('Skip'))
     const before = Number(/(\d+) in the queue/.exec(text())![1])
 
-    await click(buttonWith('Played'))
+    await markPlayedSome()
 
     const after = Number(/(\d+) in the queue/.exec(text())![1])
     expect(after).toBe(before - 1)
+  })
+
+  it('saves progress and sentiment as one undoable answer', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    await click(buttonWith('Played'))
+    await click(buttonWith('Completed'))
+    expect(document.activeElement).toBe(buttonWith('Loved'))
+    await click(buttonWith('Loved'))
+    await click(buttonWith('Library'))
+
+    expect(text()).toContain('Completed')
+    expect(text()).toContain('Loved')
+    expect(text()).toContain('1 answered')
+
+    await click(buttonWith('Deck'))
+    await click(buttonWith('Undo'))
+    await click(buttonWith('Library'))
+    expect(text()).toContain('0 answered')
+  })
+
+  it('cancels played refinement without recording an answer', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    const before = Number(/(\d+) in the queue/.exec(text())![1])
+    await click(buttonWith('Played'))
+    await click(buttonWith('Cancel'))
+
+    expect(Number(/(\d+) in the queue/.exec(text())![1])).toBe(before)
+    await click(buttonWith('Library'))
+    expect(text()).toContain('0 answered')
   })
 
   it('undo puts the card back', async () => {
@@ -116,7 +153,7 @@ describe('app', () => {
     await click(buttonWith('Skip'))
     const before = Number(/(\d+) in the queue/.exec(text())![1])
 
-    await click(buttonWith('Played'))
+    await markPlayedSome()
     await click(buttonWith('Undo'))
 
     expect(Number(/(\d+) in the queue/.exec(text())![1])).toBe(before)
@@ -131,6 +168,8 @@ describe('app', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
       await new Promise((resolve) => setTimeout(resolve, 30))
     })
+    await click(buttonWith('Played some'))
+    await click(buttonWith('Skip for now'))
     await click(buttonWith('Undo'))
     await click(buttonWith('Library'))
 
@@ -189,7 +228,7 @@ describe('app', () => {
   it('lets an older library answer be corrected', async () => {
     await mount()
     await click(buttonWith('Skip'))
-    await click(buttonWith('Played'))
+    await markPlayedSome()
     await click(buttonWith('Library'))
 
     const item = container.querySelector<HTMLButtonElement>('button[aria-label^="View and edit"]')
@@ -204,7 +243,7 @@ describe('app', () => {
     await mount()
     await click(buttonWith('Skip'))
     const before = Number(/(\d+) in the queue/.exec(text())![1])
-    await click(buttonWith('Played'))
+    await markPlayedSome()
     await click(buttonWith('Library'))
 
     const item = container.querySelector<HTMLButtonElement>('button[aria-label^="View and edit"]')
@@ -213,12 +252,27 @@ describe('app', () => {
     await click(buttonWith('Deck'))
 
     expect(Number(/(\d+) in the queue/.exec(text())![1])).toBe(before)
+    await click(buttonWith('Undo'))
+    expect(Number(/(\d+) in the queue/.exec(text())![1])).toBe(before - 1)
+  })
+
+  it('shows exact lifecycle counts in library filters', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    for (let i = 0; i < 2; i++) {
+      await click(buttonWith('Played'))
+      await click(buttonWith('Completed'))
+      await click(buttonWith('Skip for now'))
+    }
+    await click(buttonWith('Library'))
+
+    expect(buttonWith('Completed 2')).toBeTruthy()
   })
 
   it('dismisses a recommendation without adding a library answer', async () => {
     await mount()
     await click(buttonWith('Skip'))
-    for (let i = 0; i < 5; i++) await click(buttonWith('Played'))
+    for (let i = 0; i < 5; i++) await markPlayedSome()
 
     await click(buttonWith('For you'))
     await click(buttonWith('Dismiss'))

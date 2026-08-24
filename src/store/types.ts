@@ -4,11 +4,12 @@ import type {
   Filters,
   Game,
   GameStatus,
+  Sentiment,
   Viewer,
 } from '../types'
 
 /** Bumped whenever `PersistedState` changes shape. See `migrate.ts`. */
-export const SCHEMA_VERSION = 3
+export const SCHEMA_VERSION = 4
 
 /**
  * What is written to IndexedDB.
@@ -22,6 +23,7 @@ export interface PersistedState {
   version: number
   onboarded: boolean
   statuses: Record<string, GameStatus>
+  sentiments: Record<string, Sentiment>
   history: AnswerRecord[]
   filters: Filters
   prefs: DisplayPrefs
@@ -43,6 +45,7 @@ export interface StoreState {
   /** Everything known about any game, keyed by id. */
   pool: Record<string, Game>
   statuses: Record<string, GameStatus>
+  sentiments: Record<string, Sentiment>
   history: AnswerRecord[]
   filters: Filters
   prefs: DisplayPrefs

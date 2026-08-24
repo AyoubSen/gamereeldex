@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import type { GameStatus } from '../types'
-import { STATUS_META } from './theme'
+import type { GameStatus, Sentiment } from '../types'
+import { SENTIMENT_META, STATUS_META } from './theme'
 
 export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(' ')
@@ -144,6 +144,23 @@ export function StatusChip({ status }: { status: GameStatus }) {
   )
 }
 
+export function SentimentChip({ sentiment }: { sentiment?: Sentiment }) {
+  if (!sentiment) return null
+  const meta = SENTIMENT_META[sentiment]
+  return (
+    <span
+      className="clip-btn inline-flex h-6 shrink-0 items-center border px-2.5 text-xs font-semibold whitespace-nowrap"
+      style={{
+        color: meta.color,
+        borderColor: `color-mix(in srgb, ${meta.color} 35%, transparent)`,
+        background: `color-mix(in srgb, ${meta.color} 12%, transparent)`,
+      }}
+    >
+      {meta.label}
+    </span>
+  )
+}
+
 /* ------------------------------------------------------------------ layout */
 
 export function SectionTitle({
@@ -278,7 +295,11 @@ export function Dialog({
       if (!items.length) return
       const first = items[0]
       const last = items[items.length - 1]
-      if (e.shiftKey && document.activeElement === first) {
+      if (!panelRef.current?.contains(document.activeElement)) {
+        e.preventDefault()
+        const destination = e.shiftKey ? last : first
+        destination.focus()
+      } else if (e.shiftKey && document.activeElement === first) {
         e.preventDefault()
         last.focus()
       } else if (!e.shiftKey && document.activeElement === last) {

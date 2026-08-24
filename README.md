@@ -147,8 +147,9 @@ account, which also means there is no copy anywhere else.
 byte-identical order. A reload mid-session returns the same next card.
 
 **Three gestures, four answers.** Right/left/up are played / never played /
-backlog. `unsure` is button-and-keyboard only — down competes with scrolling on
-every touch device, and four directions was one too many in the app this
+want to play. A played answer opens a quick progress and optional sentiment
+follow-up. `unsure` is button-and-keyboard only — down competes with scrolling
+on every touch device, and four directions was one too many in the app this
 descends from.
 
 **Feedback loops are defended against explicitly.** The deck decides what gets

@@ -32,10 +32,20 @@
   --color-accent-700: #3f8f13;
 
   --color-played: #7cf03d;
-  --color-backlog: #5aa9ff;
+  --color-want: #5aa9ff;
+  --color-playing: #58d6d0;
+  --color-paused: #e3b45f;
+  --color-dropped: #dd8a5b;
+  --color-completed: #a2f772;
+  --color-not-interested: #d98282;
   --color-unsure: #8b90a0;
   --color-never: #c58ad8;
   --color-danger: #ff6b6b;
+
+  --color-loved: #f08fbd;
+  --color-liked: #7cf03d;
+  --color-mixed: #e3b45f;
+  --color-disliked: #d98282;
 
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,

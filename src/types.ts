@@ -6,15 +6,37 @@
  */
 
 /**
- * What the deck asks is "have you played this?", so the answers are about
- * recognition, not opinion.
+ * The lifecycle answer records what happened with a game. Opinion stays in the
+ * separate sentiment field so completion never silently means enjoyment.
  *
  * `unsure` is the honest answer when someone cannot confidently remember
  * whether they played it. It carries no fitting signal until corrected.
  */
-export type GameStatus = 'unresolved' | 'played' | 'not_played' | 'backlog' | 'unsure'
+export type GameStatus =
+  | 'unresolved'
+  | 'played'
+  | 'not_played'
+  | 'want_to_play'
+  | 'playing'
+  | 'paused'
+  | 'dropped'
+  | 'completed'
+  | 'not_interested'
+  | 'unsure'
 
-export const ANSWERED: GameStatus[] = ['played', 'not_played', 'backlog', 'unsure']
+export const ANSWERED: GameStatus[] = [
+  'played',
+  'not_played',
+  'want_to_play',
+  'playing',
+  'paused',
+  'dropped',
+  'completed',
+  'not_interested',
+  'unsure',
+]
+
+export type Sentiment = 'loved' | 'liked' | 'mixed' | 'disliked'
 
 /**
  * The seven platform families recognition actually clusters around.
@@ -100,6 +122,8 @@ export interface AnswerRecord {
   gameId: string
   status: GameStatus
   previousStatus: GameStatus
+  sentiment?: Sentiment
+  previousSentiment?: Sentiment
   at: number
 }
 
@@ -180,19 +204,27 @@ export const DEFAULT_PREFS: DisplayPrefs = {
 }
 
 /**
- * What the player's answers add up to. Derived from `played` games only —
- * a backlog entry says what they want, not what shaped them.
+ * What the player's answers add up to. Lifecycle states and explicit sentiment
+ * determine how strongly each game contributes to the taste vectors.
  */
 export interface TasteProfile {
+  /** All decisive played lifecycle states, including completed and dropped. */
   playedCount: number
-  backlogCount: number
+  playingCount: number
+  pausedCount: number
+  droppedCount: number
+  completedCount: number
+  wantToPlayCount: number
   genres: { name: string; count: number }[]
   themes: { name: string; count: number }[]
   decades: { decade: string; count: number }[]
   developers: { name: string; count: number }[]
+  negativeGenres: { name: string; count: number }[]
+  negativeThemes: { name: string; count: number }[]
+  negativeDevelopers: { name: string; count: number }[]
   platforms: { family: PlatformFamily; count: number }[]
   averageRating: number
-  /** Ids of played games, newest answer first — seeds recommendations. */
+  /** Positive engaged games, strongest signal then newest — seeds recommendations. */
   playedIds: string[]
 }
 

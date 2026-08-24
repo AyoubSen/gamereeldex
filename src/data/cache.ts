@@ -174,5 +174,12 @@ export function debouncedWriter<T>(
     timer = setTimeout(() => void flush(), delay)
   }
 
-  return { schedule, flush }
+  const cancel = () => {
+    if (timer) clearTimeout(timer)
+    timer = undefined
+    pending = undefined
+    hasPending = false
+  }
+
+  return { schedule, flush, cancel }
 }

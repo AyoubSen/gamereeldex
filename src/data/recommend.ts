@@ -37,7 +37,7 @@ export interface RecommendOptions {
 
 export function recommend(opts: RecommendOptions): Recommendation[] {
   const { profile, pool, statuses, viewer, seeded } = opts
-  if (profile.playedCount < MIN_PLAYED_FOR_RECS) return []
+  if (profile.playedIds.length < MIN_PLAYED_FOR_RECS) return []
 
   const vectors = tasteVectors(profile, pool)
   const excludedFranchises = answeredFranchises(pool, statuses)
@@ -69,6 +69,8 @@ export function recommend(opts: RecommendOptions): Recommendation[] {
 /** Themes are capped so no single axis can carry a recommendation alone. */
 const THEME_CAP = 46
 const GENRE_CAP = 20
+const NEGATIVE_THEME_CAP = 38
+const NEGATIVE_GENRE_CAP = 16
 
 function scoreCandidate(
   game: Game,
@@ -125,6 +127,34 @@ function scoreCandidate(
     score += 10 * devWeight
     reasons.push(`You have played more from ${game.developer}`)
   }
+
+  /* ---- negative taste: a veto signal, never a recommendation reason */
+  const negativeThemes = game.themes
+    .map((theme) => v.negativeThemes.get(theme) ?? 0)
+    .filter((weight) => weight > 0)
+    .sort((a, b) => b - a)
+  if (negativeThemes.length) {
+    const penalty = negativeThemes.reduce(
+      (sum, weight, index) => sum + weight * 24 * (1 / (1 + index * 0.45)),
+      0,
+    )
+    score -= Math.min(NEGATIVE_THEME_CAP, penalty)
+  }
+
+  const negativeGenres = game.genres
+    .map((genre) => v.negativeGenres.get(genre) ?? 0)
+    .filter((weight) => weight > 0)
+  if (negativeGenres.length) {
+    score -= Math.min(
+      NEGATIVE_GENRE_CAP,
+      negativeGenres.reduce((sum, weight) => sum + weight, 0) * 7,
+    )
+  }
+
+  const negativeDeveloper = game.developer
+    ? (v.negativeDevelopers.get(game.developer) ?? 0)
+    : 0
+  score -= negativeDeveloper * 10
 
   /* ---- acclaim, capped hard */
   //

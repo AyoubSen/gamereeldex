@@ -7,6 +7,7 @@ import { Banner, Chip, EmptyState, SectionTitle, Spinner } from './primitives'
 import { Cover } from './Cover'
 import { STATUS_META, yearLabel } from './theme'
 import { GameDetails } from './GameDetails'
+import { PlayedFollowup } from './PlayedFollowup'
 
 /** How many played games seed the similar-games lookup. */
 const SEED_COUNT = 6
@@ -16,6 +17,7 @@ export function ForYouScreen() {
     profile,
     pool,
     statuses,
+    sentiments,
     viewer,
     addGames,
     answer,
@@ -26,6 +28,7 @@ export function ForYouScreen() {
   const [loading, setLoading] = useState(false)
   const [enrichmentFailed, setEnrichmentFailed] = useState(false)
   const [selected, setSelected] = useState<Game | null>(null)
+  const [pendingPlayed, setPendingPlayed] = useState<Game | null>(null)
 
   /**
    * Keyed on the played ids, not on the whole statuses map.
@@ -36,9 +39,10 @@ export function ForYouScreen() {
    * during an active session.
    */
   const seedKey = profile.playedIds.slice(0, SEED_COUNT * 3).join(',')
+  const signalCount = profile.playedIds.length
 
   useEffect(() => {
-    if (profile.playedCount < MIN_PLAYED_FOR_RECS) return
+    if (signalCount < MIN_PLAYED_FOR_RECS) return
     if (!provider.online) return
 
     const controller = new AbortController()
@@ -75,7 +79,7 @@ export function ForYouScreen() {
 
     return () => controller.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seedKey, profile.playedCount])
+  }, [seedKey, signalCount])
 
   const rails = useMemo(() => {
     const recs = recommend({
@@ -89,15 +93,15 @@ export function ForYouScreen() {
     return buildRails(recs, viewer, profile)
   }, [profile, pool, statuses, viewer, seeded, dismissedRecommendationIds])
 
-  if (profile.playedCount < MIN_PLAYED_FOR_RECS) {
+  if (signalCount < MIN_PLAYED_FOR_RECS) {
     return (
       <div className="mx-auto w-full max-w-4xl px-4 py-5 pb-nav">
         <SectionTitle>For you</SectionTitle>
         <EmptyState
           title="Not enough to go on yet"
-          body={`Mark ${MIN_PLAYED_FOR_RECS - profile.playedCount} more game${
-            MIN_PLAYED_FOR_RECS - profile.playedCount === 1 ? '' : 's'
-          } as played and this page will fill up. Guessing from fewer would just be guessing.`}
+          body={`Add progress or a positive feeling to ${MIN_PLAYED_FOR_RECS - signalCount} more game${
+            MIN_PLAYED_FOR_RECS - signalCount === 1 ? '' : 's'
+          } and this page will fill up. Guessing from fewer would just be guessing.`}
         />
       </div>
     )
@@ -136,6 +140,7 @@ export function ForYouScreen() {
                   rec={rec}
                   onOpen={setSelected}
                   onAnswer={answer}
+                  onPlayed={setPendingPlayed}
                   onDismiss={dismissRecommendation}
                 />
               ))}
@@ -147,10 +152,21 @@ export function ForYouScreen() {
       <GameDetails
         game={selected}
         status={selected ? (statuses[selected.id] ?? 'unresolved') : undefined}
+        sentiment={selected ? sentiments[selected.id] : undefined}
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
         onAnswer={answer}
         onDismiss={dismissRecommendation}
+      />
+
+      <PlayedFollowup
+        game={pendingPlayed}
+        open={Boolean(pendingPlayed)}
+        onCancel={() => setPendingPlayed(null)}
+        onComplete={(status, sentiment) => {
+          if (pendingPlayed) answer(pendingPlayed.id, status, sentiment)
+          setPendingPlayed(null)
+        }}
       />
     </div>
   )
@@ -161,11 +177,13 @@ function RecCard({
   onAnswer,
   onOpen,
   onDismiss,
+  onPlayed,
 }: {
   rec: Recommendation
   onAnswer: (id: string, status: GameStatus) => void
   onOpen: (game: Game) => void
   onDismiss: (id: string) => void
+  onPlayed: (game: Game) => void
 }) {
   const { game, reasons } = rec
   return (
@@ -186,12 +204,13 @@ function RecCard({
       {reasons[0] && <p className="mt-1.5 line-clamp-2 text-xs leading-snug text-ink-400">{reasons[0]}</p>}
 
       <div className="mt-1.5 flex flex-wrap gap-1.5">
-        <Chip onClick={() => onAnswer(game.id, 'played')}>
+        <Chip onClick={() => onPlayed(game)}>
           <span style={{ color: STATUS_META.played.color }}>Played</span>
         </Chip>
-        <Chip onClick={() => onAnswer(game.id, 'backlog')}>
-          <span style={{ color: STATUS_META.backlog.color }}>+ Backlog</span>
+        <Chip onClick={() => onAnswer(game.id, 'want_to_play')}>
+          <span style={{ color: STATUS_META.want_to_play.color }}>Want</span>
         </Chip>
+        <Chip onClick={() => onAnswer(game.id, 'not_interested')}>No interest</Chip>
         <Chip onClick={() => onDismiss(game.id)}>Dismiss</Chip>
       </div>
     </li>

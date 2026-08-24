@@ -4,6 +4,7 @@ import {
   NEUTRAL_VIEWER,
   type GameStatus,
   type PlatformFamily,
+  type Sentiment,
 } from '../types'
 import { KEYS, writeKey } from '../data/cache'
 import { SCHEMA_VERSION, type PersistedState } from './types'
@@ -25,9 +26,15 @@ const VALID_STATUSES = new Set<GameStatus>([
   'unresolved',
   'played',
   'not_played',
-  'backlog',
+  'want_to_play',
+  'playing',
+  'paused',
+  'dropped',
+  'completed',
+  'not_interested',
   'unsure',
 ])
+const VALID_SENTIMENTS = new Set<Sentiment>(['loved', 'liked', 'mixed', 'disliked'])
 const VALID_PLATFORMS = new Set<PlatformFamily>([
   'nintendo-home',
   'nintendo-handheld',
@@ -52,7 +59,11 @@ export async function migrate(raw: unknown): Promise<MigrationResult> {
   }
 
   const rec = raw as Partial<PersistedState>
-  const version = typeof rec.version === 'number' ? rec.version : 0
+  const version = typeof rec.version === 'number' &&
+    Number.isInteger(rec.version) &&
+    rec.version >= 0
+    ? rec.version
+    : 0
 
   // A record from a *newer* build is the dangerous case: its fields may mean
   // something different, and writing over it would destroy answers made in a
@@ -66,7 +77,7 @@ export async function migrate(raw: unknown): Promise<MigrationResult> {
 
   // Version 0 predates the schema. There is no such build in the wild, but the
   // branch is here so the *next* migration has an obvious shape to follow.
-  const state = coerce(rec)
+  const state = coerce(rec, version)
   return { ok: true, state }
 }
 
@@ -77,32 +88,61 @@ export async function migrate(raw: unknown): Promise<MigrationResult> {
  * half-written record — reach the model, where it silently scores as nothing
  * and quietly biases the fit. Every field is either recognised or replaced.
  */
-function coerce(rec: Partial<PersistedState>): PersistedState {
+function coerce(rec: Partial<PersistedState>, version: number): PersistedState {
   const statuses: Record<string, GameStatus> = {}
-  if (rec.statuses && typeof rec.statuses === 'object') {
+  if (isRecord(rec.statuses)) {
     for (const [id, status] of Object.entries(rec.statuses)) {
-      if (typeof id === 'string' && VALID_STATUSES.has(status as GameStatus)) {
-        if (status !== 'unresolved') statuses[id] = status as GameStatus
-      }
+      const coerced = coerceStatus(status, version)
+      if (isId(id) && coerced && coerced !== 'unresolved') statuses[id] = coerced
+    }
+  }
+
+  const sentiments: Record<string, Sentiment> = {}
+  if (isRecord(rec.sentiments)) {
+    for (const [id, sentiment] of Object.entries(rec.sentiments)) {
+      if (
+        isId(id) &&
+        supportsSentiment(statuses[id]) &&
+        VALID_SENTIMENTS.has(sentiment as Sentiment)
+      ) sentiments[id] = sentiment as Sentiment
     }
   }
 
   const history = Array.isArray(rec.history)
-    ? rec.history.filter(
-        (r) =>
-          r &&
-          typeof r.gameId === 'string' &&
-          VALID_STATUSES.has(r.status) &&
-          VALID_STATUSES.has(r.previousStatus) &&
-          typeof r.at === 'number' &&
-          Number.isFinite(r.at),
-      )
+    ? rec.history.flatMap((value) => {
+        if (!value || typeof value !== 'object') return []
+        const r = value as unknown as Record<string, unknown>
+        const status = coerceStatus(r.status, version)
+        const previousStatus = coerceStatus(r.previousStatus, version)
+        if (
+          typeof r.gameId !== 'string' ||
+          !r.gameId ||
+          !status ||
+          !previousStatus ||
+          typeof r.at !== 'number' ||
+          !Number.isFinite(r.at) ||
+          r.at < 0
+        ) return []
+        return [{
+          gameId: r.gameId,
+          status,
+          previousStatus,
+          ...(supportsSentiment(status) && VALID_SENTIMENTS.has(r.sentiment as Sentiment)
+            ? { sentiment: r.sentiment as Sentiment }
+            : {}),
+          ...(supportsSentiment(previousStatus) && VALID_SENTIMENTS.has(r.previousSentiment as Sentiment)
+            ? { previousSentiment: r.previousSentiment as Sentiment }
+            : {}),
+          at: r.at,
+        }]
+      })
     : []
 
   return {
     version: SCHEMA_VERSION,
     onboarded: rec.onboarded === true,
     statuses,
+    sentiments,
     history,
     filters: { ...DEFAULT_FILTERS, ...rec.filters },
     prefs: { ...DEFAULT_PREFS, ...rec.prefs },
@@ -112,6 +152,29 @@ function coerce(rec: Partial<PersistedState>): PersistedState {
     tier: typeof rec.tier === 'number' && rec.tier >= 0 ? rec.tier : 0,
     catalogue: typeof rec.catalogue === 'string' ? rec.catalogue : '',
   }
+}
+
+function coerceStatus(value: unknown, version: number): GameStatus | undefined {
+  if (version <= 3 && value === 'backlog') return 'want_to_play'
+  return VALID_STATUSES.has(value as GameStatus) ? value as GameStatus : undefined
+}
+
+function supportsSentiment(status: GameStatus | undefined): boolean {
+  return (
+    status === 'played' ||
+    status === 'playing' ||
+    status === 'paused' ||
+    status === 'dropped' ||
+    status === 'completed'
+  )
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isId(value: string): boolean {
+  return value.length > 0 && value === value.trim()
 }
 
 function coerceIds(value: unknown): string[] {
@@ -136,7 +199,10 @@ function coerceViewer(v: unknown): PersistedState['calibratedViewer'] {
 }
 
 function isRecordOfNumbers(v: unknown): v is Record<number, number> {
-  return Boolean(v) && typeof v === 'object' && Object.values(v as object).every((x) => typeof x === 'number')
+  return Boolean(v) &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    Object.values(v as object).every((x) => typeof x === 'number' && Number.isFinite(x) && x >= 0)
 }
 
 export function emptyState(): PersistedState {
@@ -144,6 +210,7 @@ export function emptyState(): PersistedState {
     version: SCHEMA_VERSION,
     onboarded: false,
     statuses: {},
+    sentiments: {},
     history: [],
     filters: { ...DEFAULT_FILTERS },
     prefs: { ...DEFAULT_PREFS },

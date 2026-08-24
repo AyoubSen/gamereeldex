@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { GameStatus } from '../../types'
+import type { Game, GameStatus, Sentiment } from '../../types'
 import { useStore } from '../../store/store'
 import { Banner, Button, EmptyState, Spinner, cx } from '../primitives'
 import { STATUS_META } from '../theme'
 import { DeckCard } from './DeckCard'
 import { GameDetails } from '../GameDetails'
+import { PlayedFollowup } from '../PlayedFollowup'
 
 /**
  * The deck.
@@ -17,12 +18,19 @@ import { GameDetails } from '../GameDetails'
 const VISIBLE = 3
 
 /** Answers in the order a thumb reaches them, left to right. */
-const ACTIONS: Exclude<GameStatus, 'unresolved'>[] = ['not_played', 'unsure', 'backlog', 'played']
+const ACTIONS: Exclude<GameStatus, 'unresolved'>[] = [
+  'not_played',
+  'unsure',
+  'want_to_play',
+  'played',
+]
 
 export function DeckScreen() {
-  const { deck, pool, answer, undo, history, loadingDeck, error, dismissError, prefs } = useStore()
+  const { deck, pool, statuses, sentiments, answer, undo, history, loadingDeck, error, dismissError, prefs } = useStore()
   const [narration, setNarration] = useState('')
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const [pendingPlayed, setPendingPlayed] = useState<Game | null>(null)
+  const [cardRevision, setCardRevision] = useState(0)
 
   const current = deck[0]
 
@@ -34,19 +42,70 @@ export function DeckScreen() {
    * Cleared on id change specifically so undo can re-answer the same card.
    */
   const committed = useRef(new Set<string>())
+  const pendingAnswer = useRef<string | null>(null)
+  const gestureTimer = useRef<number | undefined>(undefined)
 
-  const resolve = useCallback(
-    (gameId: string, status: GameStatus) => {
-      if (!current || gameId !== current.id || committed.current.has(gameId)) return
+  useEffect(() => () => {
+    if (gestureTimer.current !== undefined) window.clearTimeout(gestureTimer.current)
+  }, [])
+
+  const commit = useCallback(
+    (gameId: string, status: GameStatus, sentiment?: Sentiment) => {
+      const game = pool[gameId]
+      if (!game || committed.current.has(gameId)) return
       committed.current.add(gameId)
       const label = status === 'unresolved' ? 'Returned to deck' : STATUS_META[status].label
-      setNarration(`${current.name}: ${label}`)
-      answer(gameId, status)
+      setNarration(`${game.name}: ${label}`)
+      answer(gameId, status, sentiment)
     },
-    [current, answer],
+    [pool, answer],
   )
 
+  const requestAnswer = useCallback(
+    (gameId: string, status: GameStatus, sentiment?: Sentiment) => {
+      if (!current || gameId !== current.id || committed.current.has(gameId)) return
+      if (pendingAnswer.current) return
+      if (status === 'played' && sentiment === undefined) {
+        pendingAnswer.current = gameId
+        setDetailsOpen(false)
+        setPendingPlayed(current)
+        return
+      }
+      commit(gameId, status, sentiment)
+    },
+    [current, commit],
+  )
+
+  const completeGesture = useCallback((gameId: string, status: GameStatus) => {
+    if (pendingAnswer.current !== gameId) return
+    pendingAnswer.current = null
+    if (status === 'played') {
+      const game = pool[gameId]
+      if (!game) return
+      pendingAnswer.current = gameId
+      setDetailsOpen(false)
+      setPendingPlayed(game)
+      return
+    }
+    commit(gameId, status)
+  }, [pool, commit])
+
+  const requestGesture = useCallback((gameId: string, status: GameStatus, delay: number) => {
+    if (!current || gameId !== current.id || committed.current.has(gameId) || pendingAnswer.current) return false
+    pendingAnswer.current = gameId
+    if (delay === 0) {
+      completeGesture(gameId, status)
+    } else {
+      gestureTimer.current = window.setTimeout(() => {
+        gestureTimer.current = undefined
+        completeGesture(gameId, status)
+      }, delay)
+    }
+    return true
+  }, [current, completeGesture])
+
   const undoLast = useCallback(() => {
+    if (pendingAnswer.current) return
     const restored = history[history.length - 1]
     if (restored) committed.current.delete(restored.gameId)
     undo()
@@ -56,6 +115,9 @@ export function DeckScreen() {
   /* Keyboard parity with every gesture, plus the one there is no gesture for. */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (pendingPlayed || pendingAnswer.current) return
+      const target = e.target as HTMLElement | null
+      if (target instanceof Element && target.closest('[role="dialog"]')) return
       if (e.metaKey || e.ctrlKey) {
         if (e.key.toLowerCase() === 'z') {
           e.preventDefault()
@@ -63,28 +125,26 @@ export function DeckScreen() {
         }
         return
       }
-      const target = e.target as HTMLElement | null
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
-      if (target instanceof Element && target.closest('[role="dialog"]')) return
 
       switch (e.key) {
         case 'ArrowRight':
           e.preventDefault()
-          if (current) resolve(current.id, 'played')
+          if (current) requestAnswer(current.id, 'played')
           break
         case 'ArrowLeft':
           e.preventDefault()
-          if (current) resolve(current.id, 'not_played')
+          if (current) requestAnswer(current.id, 'not_played')
           break
         case 'ArrowUp':
           e.preventDefault()
-          if (current) resolve(current.id, 'backlog')
+          if (current) requestAnswer(current.id, 'want_to_play')
           break
         case 'ArrowDown':
         case 's':
         case 'S':
           e.preventDefault()
-          if (current) resolve(current.id, 'unsure')
+          if (current) requestAnswer(current.id, 'unsure')
           break
         case 'z':
         case 'Z':
@@ -95,7 +155,7 @@ export function DeckScreen() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [resolve, undoLast, current])
+  }, [requestAnswer, undoLast, current, pendingPlayed])
 
   const visible = deck.slice(0, VISIBLE)
 
@@ -114,10 +174,10 @@ export function DeckScreen() {
         {visible.length > 0 ? (
           visible.map((game, i) => (
             <DeckCard
-              key={game.id}
+              key={`${game.id}:${i === 0 ? cardRevision : 0}`}
               game={game}
               index={i}
-              onAnswer={resolve}
+              onAnswer={requestGesture}
               reduceMotion={prefs.reduceMotion}
             />
           ))
@@ -148,7 +208,7 @@ export function DeckScreen() {
               key={status}
               type="button"
               disabled={!current}
-              onClick={() => current && resolve(current.id, status)}
+              onClick={() => current && requestAnswer(current.id, status)}
               aria-label={meta.verb}
               title={`${meta.verb} (${status === 'unsure' ? 'Down / S' : meta.key})`}
               className={cx(
@@ -189,10 +249,29 @@ export function DeckScreen() {
 
       <GameDetails
         game={current ?? null}
-        status={current ? 'unresolved' : undefined}
+        status={current ? (statuses[current.id] ?? 'unresolved') : undefined}
+        sentiment={current ? sentiments[current.id] : undefined}
         open={detailsOpen}
         onClose={() => setDetailsOpen(false)}
-        onAnswer={resolve}
+        onAnswer={requestAnswer}
+        closeOnAnswer
+      />
+
+      <PlayedFollowup
+        game={pendingPlayed}
+        open={Boolean(pendingPlayed)}
+        onCancel={() => {
+          pendingAnswer.current = null
+          setPendingPlayed(null)
+          setCardRevision((revision) => revision + 1)
+        }}
+        onComplete={(status, sentiment) => {
+          if (pendingPlayed) {
+            commit(pendingPlayed.id, status, sentiment)
+            pendingAnswer.current = null
+          }
+          setPendingPlayed(null)
+        }}
       />
     </div>
   )

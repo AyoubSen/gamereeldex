@@ -16,12 +16,20 @@ import { PLATFORM_LABEL } from './theme'
  */
 export function ProfileScreen() {
   const store = useStore()
-  const { profile, viewer, statuses, pool, persisted, prefs, setPrefs, importState, reset } = store
+  const { profile, viewer, statuses, sentiments, pool, persisted, prefs, setPrefs, importState, reset } = store
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const answered = Object.keys(statuses).length
+  const feelingSummary = (['loved', 'liked', 'mixed', 'disliked'] as const)
+    .map((feeling) => ({
+      feeling,
+      count: Object.values(sentiments).filter((value) => value === feeling).length,
+    }))
+    .filter(({ count }) => count > 0)
+    .map(({ feeling, count }) => `${count} ${feeling}`)
+    .join(', ')
 
   const onExport = () => {
     downloadBackup(buildBackup(persisted, pool))
@@ -50,6 +58,7 @@ export function ProfileScreen() {
       result.backup,
       {
         statuses,
+        sentiments,
         history: store.history,
         dismissedRecommendationIds: store.dismissedRecommendationIds,
         calibratedViewer: store.calibratedViewer,
@@ -58,6 +67,7 @@ export function ProfileScreen() {
     )
     importState(
       outcome.statuses,
+      outcome.sentiments,
       outcome.history,
       outcome.games,
       outcome.dismissedRecommendationIds,
@@ -125,7 +135,14 @@ export function ProfileScreen() {
           <h2 className="text-sm font-bold tracking-wide text-ink-300 uppercase">Your taste</h2>
           <dl className="space-y-3 text-sm">
             <Row label="Played" value={String(profile.playedCount)} />
-            {profile.backlogCount > 0 && <Row label="Backlog" value={String(profile.backlogCount)} />}
+            {profile.completedCount > 0 && <Row label="Completed" value={String(profile.completedCount)} />}
+            {profile.playingCount > 0 && <Row label="Playing now" value={String(profile.playingCount)} />}
+            {profile.pausedCount > 0 && <Row label="Paused" value={String(profile.pausedCount)} />}
+            {profile.droppedCount > 0 && <Row label="Dropped" value={String(profile.droppedCount)} />}
+            {profile.wantToPlayCount > 0 && (
+              <Row label="Want to play" value={String(profile.wantToPlayCount)} />
+            )}
+            {feelingSummary && <Row label="Feelings" value={feelingSummary} />}
             {profile.themes.length > 0 && (
               <Row label="Themes" value={profile.themes.slice(0, 4).map((t) => t.name).join(', ')} />
             )}

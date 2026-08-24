@@ -5,6 +5,7 @@ import type {
   GameStatus,
   PlatformFamily,
   Recommendation,
+  Sentiment,
   Viewer,
 } from '../types'
 import {
@@ -495,12 +496,144 @@ describe('fitFromHistory', () => {
     expect(sample).toBe(0)
   })
 
-  it('ignores backlog and unsure — neither is an answer about playing', () => {
-    const games = Array.from({ length: 20 }, (_, i) => game({ id: `b${i}`, year: 2000 }))
-    const statuses = Object.fromEntries(
-      games.map((g, i) => [g.id, (i % 2 ? 'backlog' : 'unsure') as GameStatus]),
+  it('maps lifecycle states to played/unplayed and ignores unsure', () => {
+    const decisive: GameStatus[] = [
+      'played',
+      'playing',
+      'paused',
+      'dropped',
+      'completed',
+      'not_played',
+      'want_to_play',
+      'not_interested',
+    ]
+    const games = [...decisive, 'unsure' as const].map((status, i) =>
+      game({ id: `state-${status}-${i}`, year: 2000 }),
     )
-    expect(fitFromHistory(games, statuses).sample).toBe(0)
+    const statuses = Object.fromEntries(
+      games.map((g, i) => [g.id, decisive[i] ?? 'unsure']),
+    )
+    expect(fitFromHistory(games, statuses).sample).toBe(decisive.length)
+  })
+
+  it('fits lifecycle states exactly like their decisive played/unplayed answers', () => {
+    const lifecycle: Exclude<GameStatus, 'unresolved' | 'unsure'>[] = [
+      'played',
+      'playing',
+      'paused',
+      'dropped',
+      'completed',
+      'not_played',
+      'want_to_play',
+      'not_interested',
+      'played',
+      'not_played',
+    ]
+    const games = lifecycle.map((status, i) => game({
+      id: `fit-${status}-${i}`,
+      year: i < 5 ? 2000 : 1990,
+      popularity: 20 + i * 7,
+      platforms: [i % 2 ? 'playstation' : 'sega'],
+    }))
+    const statuses = Object.fromEntries(games.map((g, i) => [g.id, lifecycle[i]]))
+    const mapped = Object.fromEntries(games.map((g, i) => [
+      g.id,
+      i < 5 || i === 8 ? 'played' : 'not_played',
+    ])) as Record<string, GameStatus>
+
+    expect(fitFromHistory(games, statuses)).toEqual(fitFromHistory(games, mapped))
+  })
+})
+
+describe('buildProfile', () => {
+  it('counts lifecycle states and separates weighted positive and negative taste', () => {
+    const library = [
+      game({ id: 'loved', themes: ['Horror'], genres: ['Adventure'], developer: 'Love Dev' }),
+      game({ id: 'liked', themes: ['Fantasy'], genres: ['RPG'] }),
+      game({ id: 'completed', themes: ['Strategy'], genres: ['Strategy'] }),
+      game({ id: 'generic', themes: ['Action'], genres: ['Action'] }),
+      game({ id: 'paused', themes: ['Puzzle'], genres: ['Puzzle'] }),
+      game({ id: 'dropped', themes: ['Roguelike'], genres: ['RPG'], developer: 'Drop Dev' }),
+      game({ id: 'disliked', themes: ['Cozy'], genres: ['Simulation'], developer: 'Avoid Dev' }),
+      game({ id: 'mixed', themes: ['Drama'], genres: ['Adventure'] }),
+      game({ id: 'wanted', themes: ['Wishlist'], genres: ['RPG'] }),
+      game({ id: 'no-interest', themes: ['Sport'], genres: ['Sport'], developer: 'No Dev' }),
+    ]
+    const statuses: Record<string, GameStatus> = {
+      loved: 'played',
+      liked: 'playing',
+      completed: 'completed',
+      generic: 'played',
+      paused: 'paused',
+      dropped: 'dropped',
+      disliked: 'completed',
+      mixed: 'played',
+      wanted: 'want_to_play',
+      'no-interest': 'not_interested',
+    }
+    const sentiments: Record<string, Sentiment> = {
+      loved: 'loved',
+      liked: 'liked',
+      disliked: 'disliked',
+      mixed: 'mixed',
+    }
+    const profile = buildProfile(
+      Object.fromEntries(library.map((g) => [g.id, g])),
+      statuses,
+      [],
+      sentiments,
+    )
+
+    expect(profile).toMatchObject({
+      playedCount: 8,
+      playingCount: 1,
+      pausedCount: 1,
+      droppedCount: 1,
+      completedCount: 2,
+      wantToPlayCount: 1,
+    })
+    expect(Object.fromEntries(profile.themes.map((x) => [x.name, x.count]))).toEqual({
+      Horror: 4,
+      Fantasy: 3,
+      Strategy: 2,
+      Action: 1.25,
+      Puzzle: 0.5,
+      Drama: 0.35,
+    })
+    expect(Object.fromEntries(profile.negativeThemes.map((x) => [x.name, x.count]))).toEqual({
+      Cozy: 4,
+      Sport: 0.5,
+    })
+    expect(profile.negativeDevelopers).toEqual([
+      { name: 'Avoid Dev', count: 4 },
+      { name: 'No Dev', count: 0.5 },
+    ])
+    expect(profile.negativeThemes.some((x) => x.name === 'Roguelike')).toBe(false)
+    expect(profile.themes.some((x) => x.name === 'Wishlist')).toBe(false)
+    expect(profile.playedIds).toEqual([
+      'loved',
+      'liked',
+      'completed',
+      'generic',
+      'paused',
+      'mixed',
+    ])
+  })
+
+  it('uses recency only to break equal-strength seed ties', () => {
+    const older = game({ id: 'older' })
+    const newer = game({ id: 'newer' })
+    const statuses: Record<string, GameStatus> = { older: 'played', newer: 'played' }
+    const profile = buildProfile(
+      { older, newer },
+      statuses,
+      [
+        { gameId: 'older', status: 'played', previousStatus: 'unresolved', at: 1 },
+        { gameId: 'newer', status: 'played', previousStatus: 'unresolved', at: 2 },
+      ],
+      {},
+    )
+    expect(profile.playedIds).toEqual(['newer', 'older'])
   })
 })
 
@@ -578,7 +711,7 @@ describe('recommend', () => {
     )
     const statuses = played(liked)
     const pool = [...liked, game({ id: 'c1', themes: ['Horror'] })]
-    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [])
+    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [], {})
     expect(recommend({ profile, pool, statuses })).toEqual([])
   })
 
@@ -593,7 +726,7 @@ describe('recommend', () => {
       game({ id: 'sequel', themes: ['Horror'], franchise: 'Portal' }),
       game({ id: 'other', themes: ['Horror'] }),
     ]
-    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [])
+    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [], {})
     const recs = recommend({ profile, pool, statuses })
     expect(recs.find((r) => r.game.id === 'sequel')).toBeUndefined()
     expect(recs.find((r) => r.game.id === 'other')).toBeDefined()
@@ -603,9 +736,45 @@ describe('recommend', () => {
     const liked = Array.from({ length: 8 }, (_, i) => game({ id: `p${i}`, themes: ['Horror'] }))
     const statuses = played(liked)
     const pool = [...liked, game({ id: 'new', themes: ['Horror'] })]
-    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [])
+    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [], {})
     const recs = recommend({ profile, pool, statuses })
     expect(recs.every((r) => statuses[r.game.id] === undefined)).toBe(true)
+  })
+
+  it('excludes every resolved lifecycle status', () => {
+    const training = Array.from({ length: 5 }, (_, i) =>
+      game({ id: `training-${i}`, themes: ['Horror'] }),
+    )
+    const resolved: Exclude<GameStatus, 'unresolved'>[] = [
+      'played',
+      'not_played',
+      'want_to_play',
+      'playing',
+      'paused',
+      'dropped',
+      'completed',
+      'not_interested',
+      'unsure',
+    ]
+    const candidates = resolved.map((status) =>
+      game({ id: `resolved-${status}`, themes: ['Horror'] }),
+    )
+    const unresolved = game({ id: 'still-unresolved', themes: ['Horror'] })
+    const pool = [...training, ...candidates, unresolved]
+    const statuses: Record<string, GameStatus> = {
+      ...played(training),
+      ...Object.fromEntries(candidates.map((candidate, i) => [candidate.id, resolved[i]])),
+    }
+    const profile = buildProfile(
+      Object.fromEntries(pool.map((g) => [g.id, g])),
+      statuses,
+      [],
+      {},
+    )
+
+    expect(recommend({ profile, pool, statuses }).map((rec) => rec.game.id)).toEqual([
+      'still-unresolved',
+    ])
   })
 
   it('never returns a dismissed recommendation', () => {
@@ -616,7 +785,7 @@ describe('recommend', () => {
       game({ id: 'dismissed', themes: ['Horror'] }),
       game({ id: 'kept', themes: ['Horror'] }),
     ]
-    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [])
+    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [], {})
     const recs = recommend({
       profile,
       pool,
@@ -633,7 +802,7 @@ describe('recommend', () => {
     )
     const statuses = played(liked)
     const pool = [...liked, game({ id: 'new', themes: ['Horror'], developer: 'FromSoft', rating: 92 })]
-    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [])
+    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [], {})
     const recs = recommend({ profile, pool, statuses })
     expect(recs.length).toBeGreaterThan(0)
     for (const r of recs) {
@@ -652,7 +821,7 @@ describe('recommend', () => {
       game({ id: 'reachable', themes: ['Sport'], genres: ['Sport'], rating: 0, popularity: 60 }),
       game({ id: 'weak', themes: ['Sport'], genres: ['Sport'], rating: 0, popularity: 20 }),
     ]
-    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [])
+    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [], {})
     const recs = recommend({ profile, pool, statuses })
     expect(recs.find((r) => r.game.id === 'reachable')?.reasons).toEqual(['Widely played'])
     expect(recs.some((r) => r.game.id === 'weak')).toBe(false)
@@ -663,7 +832,7 @@ describe('recommend', () => {
     const liked = Array.from({ length: 8 }, (_, i) => game({ id: `p${i}`, themes: ['Horror'] }))
     const statuses = played(liked)
     const pool = [...liked, ...Array.from({ length: 10 }, (_, i) => game({ id: `c${i}`, themes: ['Horror'] }))]
-    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [])
+    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [], {})
     const a = recommend({ profile, pool, statuses }).map((r) => r.game.id)
     const b = recommend({ profile, pool, statuses }).map((r) => r.game.id)
     expect(a).toEqual(b)
@@ -677,11 +846,106 @@ describe('recommend', () => {
     const onTaste = game({ id: 'taste', themes: ['Horror'], genres: ['Adventure'], popularity: 30, rating: 78 })
     const famous = game({ id: 'famous', themes: ['Sport'], genres: ['Sport'], popularity: 100, rating: 78 })
     const pool = [...liked, onTaste, famous]
-    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [])
+    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [], {})
     const recs = recommend({ profile, pool, statuses })
     const rankOf = (id: string) => recs.findIndex((r) => r.game.id === id)
     expect(rankOf('taste')).toBeGreaterThanOrEqual(0)
     expect(rankOf('taste')).toBeLessThan(rankOf('famous') === -1 ? Infinity : rankOf('famous'))
+  })
+
+  it('orders positive matches by sentiment and lifecycle engagement', () => {
+    const training = [
+      game({ id: 'train-loved', themes: ['Loved'], genres: [] }),
+      game({ id: 'train-liked', themes: ['Liked'], genres: [] }),
+      game({ id: 'train-completed', themes: ['Completed'], genres: [] }),
+      game({ id: 'train-generic', themes: ['Generic'], genres: [] }),
+      game({ id: 'train-playing', themes: ['Playing'], genres: [] }),
+      game({ id: 'train-paused', themes: ['Paused'], genres: [] }),
+      game({ id: 'train-mixed', themes: ['Mixed'], genres: [] }),
+    ]
+    const statuses: Record<string, GameStatus> = {
+      'train-loved': 'played',
+      'train-liked': 'played',
+      'train-completed': 'completed',
+      'train-generic': 'played',
+      'train-playing': 'playing',
+      'train-paused': 'paused',
+      'train-mixed': 'played',
+    }
+    const sentiments: Record<string, Sentiment> = {
+      'train-loved': 'loved',
+      'train-liked': 'liked',
+      'train-mixed': 'mixed',
+    }
+    const candidates = ['Loved', 'Liked', 'Completed', 'Generic', 'Playing', 'Paused', 'Mixed']
+      .map((theme) => game({ id: `candidate-${theme}`, themes: [theme], genres: [] }))
+    const pool = [...training, ...candidates]
+    const profile = buildProfile(
+      Object.fromEntries(pool.map((g) => [g.id, g])),
+      statuses,
+      [],
+      sentiments,
+    )
+
+    expect(recommend({ profile, pool, statuses }).map((r) => r.game.id)).toEqual(
+      candidates.map((candidate) => candidate.id),
+    )
+  })
+
+  it('penalises negative matches while preserving positive reasons', () => {
+    const positive = Array.from({ length: 5 }, (_, i) =>
+      game({
+        id: `positive-${i}`,
+        themes: ['Adventure', 'Heroic', 'Exploration'],
+        genres: [],
+        developer: undefined,
+      }),
+    )
+    const disliked = game({ id: 'disliked', themes: ['Avoid'], genres: ['Avoid'], developer: 'Avoid Dev' })
+    const notInterested = game({ id: 'not-interested', themes: ['Light Avoid'], genres: [] })
+    const clean = game({ id: 'clean', themes: ['Adventure', 'Heroic', 'Exploration'], genres: [] })
+    const light = game({
+      id: 'light',
+      themes: ['Adventure', 'Heroic', 'Exploration', 'Light Avoid'],
+      genres: [],
+    })
+    const strong = game({
+      id: 'strong',
+      themes: ['Adventure', 'Heroic', 'Exploration', 'Avoid'],
+      genres: ['Avoid'],
+      developer: 'Avoid Dev',
+    })
+    const pool = [...positive, disliked, notInterested, clean, light, strong]
+    const statuses: Record<string, GameStatus> = {
+      ...played(positive),
+      disliked: 'dropped',
+      'not-interested': 'not_interested',
+    }
+    const profile = buildProfile(
+      Object.fromEntries(pool.map((g) => [g.id, g])),
+      statuses,
+      [],
+      { disliked: 'disliked' },
+    )
+    const recs = recommend({ profile, pool, statuses })
+    const byId = Object.fromEntries(recs.map((rec) => [rec.game.id, rec]))
+
+    expect(byId.clean.score).toBeGreaterThan(byId.light.score)
+    expect(byId.light.score).toBeGreaterThan(byId.strong.score)
+    expect(byId.light.reasons).toEqual(byId.clean.reasons)
+    expect(byId.strong.reasons.length).toBeGreaterThan(0)
+  })
+
+  it('does not unlock recommendations from dropped games without taste signals', () => {
+    const dropped = Array.from({ length: 5 }, (_, i) => game({ id: `dropped-${i}` }))
+    const candidate = game({ id: 'candidate' })
+    const pool = [...dropped, candidate]
+    const statuses = Object.fromEntries(dropped.map((g) => [g.id, 'dropped' as const]))
+    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [], {})
+
+    expect(profile.playedCount).toBe(5)
+    expect(profile.playedIds).toEqual([])
+    expect(recommend({ profile, pool, statuses })).toEqual([])
   })
 })
 
@@ -701,6 +965,7 @@ describe('buildRails', () => {
       Object.fromEntries(playedGames.map((g) => [g.id, g])),
       statuses,
       [],
+      {},
     )
     const era = Array.from({ length: 3 }, (_, i) =>
       recommendation(game({ id: `era-${i}`, year: CURRENT_YEAR - 10, popularity: 60 }), 100 - i),

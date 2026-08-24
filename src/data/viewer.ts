@@ -280,6 +280,22 @@ const MIN_BUCKET_SAMPLE = 5
 
 export const REFIT_EVERY = 10
 
+function playedAnswer(status: GameStatus | undefined): boolean | undefined {
+  if (
+    status === 'played' ||
+    status === 'playing' ||
+    status === 'paused' ||
+    status === 'dropped' ||
+    status === 'completed'
+  ) return true
+  if (
+    status === 'not_played' ||
+    status === 'want_to_play' ||
+    status === 'not_interested'
+  ) return false
+  return undefined
+}
+
 /**
  * Continuously refit from the answers the player has actually given.
  *
@@ -308,17 +324,15 @@ export function fitFromHistory(
 
   for (const g of games) {
     const status = statuses[g.id]
-    // `backlog` means "I know it and have not played it" — real recognition,
-    // no era signal about *playing*. `unsure` is not an answer at all. Only the
-    // two decisive answers count.
-    if (status !== 'played' && status !== 'not_played') continue
+    const played = playedAnswer(status)
+    if (played === undefined) continue
     if (!g.year || g.year > FIT_MAX_YEAR) continue
 
     const bucket = Math.floor(g.year / 5) * 5
     const b = buckets.get(bucket) ?? { yes: 0, total: 0 }
     b.total++
     total++
-    if (status === 'played') {
+    if (played) {
       b.yes++
       totalYes++
     }
@@ -366,11 +380,11 @@ export function fitFromHistory(
   const BANDS = 10
   const bands = Array.from({ length: BANDS }, () => ({ yes: 0, total: 0 }))
   for (const g of games) {
-    const status = statuses[g.id]
-    if (status !== 'played' && status !== 'not_played') continue
+    const played = playedAnswer(statuses[g.id])
+    if (played === undefined) continue
     const band = Math.min(BANDS - 1, Math.floor(obscurityOf(g) * BANDS))
     bands[band].total++
-    if (status === 'played') bands[band].yes++
+    if (played) bands[band].yes++
   }
 
   const collapse = Math.max(baseline * 0.5, 0.05)
@@ -386,13 +400,13 @@ export function fitFromHistory(
   /* ---- platforms, same rate logic */
   const fam = new Map<PlatformFamily, { yes: number; total: number }>()
   for (const g of games) {
-    const status = statuses[g.id]
-    if (status !== 'played' && status !== 'not_played') continue
+    const played = playedAnswer(statuses[g.id])
+    if (played === undefined) continue
     for (const p of g.platforms) {
       if (UBIQUITOUS_FAMILIES.has(p)) continue
       const f = fam.get(p) ?? { yes: 0, total: 0 }
       f.total++
-      if (status === 'played') f.yes++
+      if (played) f.yes++
       fam.set(p, f)
     }
   }

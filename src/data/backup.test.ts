@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { NEUTRAL_VIEWER, type Game, type Viewer } from '../types'
 import { emptyState, migrate } from '../store/migrate'
 import { SCHEMA_VERSION } from '../store/types'
-import { applyBackup, buildBackup, validateBackup, type Backup } from './backup'
+import { BACKUP_VERSION, applyBackup, buildBackup, validateBackup, type Backup } from './backup'
 
 function game(over: Partial<Game> = {}): Game {
   return {
@@ -37,11 +37,13 @@ function validBackup(): Backup {
   const state = {
     ...emptyState(),
     statuses: { 'igdb:1': 'played' as const },
+    sentiments: { 'igdb:1': 'loved' as const },
     history: [
       {
         gameId: 'igdb:1',
         status: 'played' as const,
         previousStatus: 'unresolved' as const,
+        sentiment: 'loved' as const,
         at: 1,
       },
     ],
@@ -53,15 +55,27 @@ function validBackup(): Backup {
 
 describe('validateBackup', () => {
   it('accepts a complete exported backup', () => {
-    expect(validateBackup(validBackup()).ok).toBe(true)
+    const backup = validBackup()
+    expect(BACKUP_VERSION).toBe(3)
+    expect(backup.sentiments).toEqual({ 'igdb:1': 'loved' })
+    expect(validateBackup(backup).ok).toBe(true)
   })
 
   it.each([
     ['an empty status id', (backup: Backup) => (backup.statuses = { '': 'played' })],
     ['an invalid status', (backup: Backup) => (backup.statuses = { 'igdb:1': 'finished' as never })],
+    ['an invalid sentiment', (backup: Backup) => (backup.sentiments = { 'igdb:1': 'fine' as never })],
+    [
+      'a sentiment attached to an unplayed game',
+      (backup: Backup) => (backup.statuses['igdb:1'] = 'not_played'),
+    ],
     [
       'an invalid previous status',
       (backup: Backup) => (backup.history[0].previousStatus = 'finished' as never),
+    ],
+    [
+      'an invalid history sentiment',
+      (backup: Backup) => (backup.history[0].previousSentiment = 'fine' as never),
     ],
     [
       'an unknown viewer platform',
@@ -75,11 +89,38 @@ describe('validateBackup', () => {
     expect(validateBackup(backup).ok).toBe(false)
   })
 
-  it('loads a version 1 backup with no dismissal field', () => {
-    const { dismissedRecommendationIds: _dismissed, ...legacy } = validBackup()
-    const result = validateBackup({ ...legacy, version: 1 })
+  it.each([1, 2])('loads a version %i backup and translates backlog deeply', (version) => {
+    const {
+      sentiments: _sentiments,
+      dismissedRecommendationIds,
+      ...legacy
+    } = validBackup()
+    const result = validateBackup({
+      ...legacy,
+      version,
+      statuses: { 'igdb:1': 'backlog' },
+      history: [{
+        gameId: 'igdb:1',
+        status: 'backlog',
+        previousStatus: 'backlog',
+        at: 1,
+      }],
+      ...(version === 2 ? { dismissedRecommendationIds } : {}),
+    })
     expect(result.ok).toBe(true)
-    if (result.ok) expect(result.backup.dismissedRecommendationIds).toEqual([])
+    if (!result.ok) return
+    expect(result.backup.statuses).toEqual({ 'igdb:1': 'want_to_play' })
+    expect(result.backup.sentiments).toEqual({})
+    expect(result.backup.history[0]).toMatchObject({
+      status: 'want_to_play',
+      previousStatus: 'want_to_play',
+    })
+    if (version === 1) expect(result.backup.dismissedRecommendationIds).toEqual([])
+  })
+
+  it('requires sentiments in backup v3', () => {
+    const { sentiments: _sentiments, ...withoutSentiments } = validBackup()
+    expect(validateBackup(withoutSentiments).ok).toBe(false)
   })
 })
 
@@ -90,6 +131,7 @@ describe('applyBackup', () => {
       validBackup(),
       {
         statuses: { 'igdb:1': 'not_played', 'igdb:2': 'played' },
+        sentiments: { 'igdb:2': 'liked' },
         history: [],
         dismissedRecommendationIds: ['igdb:8'],
         calibratedViewer: currentViewer,
@@ -98,6 +140,8 @@ describe('applyBackup', () => {
     )
 
     expect(outcome.statuses).toEqual({ 'igdb:1': 'not_played', 'igdb:2': 'played' })
+    expect(outcome.sentiments).toEqual({ 'igdb:2': 'liked' })
+    expect(outcome.history).toEqual([])
     expect(outcome.dismissedRecommendationIds).toEqual(['igdb:8', 'igdb:9'])
     expect(outcome.calibratedViewer).toEqual(currentViewer)
   })
@@ -107,6 +151,7 @@ describe('applyBackup', () => {
       validBackup(),
       {
         statuses: {},
+        sentiments: {},
         history: [],
         dismissedRecommendationIds: [],
         calibratedViewer: { ...NEUTRAL_VIEWER },
@@ -121,6 +166,7 @@ describe('applyBackup', () => {
       validBackup(),
       {
         statuses: {},
+        sentiments: {},
         history: [],
         dismissedRecommendationIds: [],
         calibratedViewer: { ...NEUTRAL_VIEWER, calibrated: true },
@@ -132,7 +178,7 @@ describe('applyBackup', () => {
 })
 
 describe('persisted state migration', () => {
-  it('defaults old schemas and coerces dismissal ids in schema 3', async () => {
+  it('defaults old schemas and coerces dismissal ids', async () => {
     const old = emptyState()
     const { dismissedRecommendationIds: _dismissed, ...withoutDismissals } = old
     const defaulted = await migrate({ ...withoutDismissals, version: 2 })
@@ -143,7 +189,56 @@ describe('persisted state migration', () => {
       version: 2,
       dismissedRecommendationIds: ['igdb:9', '', 'igdb:9', 42],
     })
-    expect(SCHEMA_VERSION).toBe(3)
+    expect(SCHEMA_VERSION).toBe(4)
     expect(coerced.ok && coerced.state.dismissedRecommendationIds).toEqual(['igdb:9'])
+  })
+
+  it('migrates schema v3 backlog in statuses and both history fields', async () => {
+    const result = await migrate({
+      ...emptyState(),
+      version: 3,
+      statuses: { a: 'backlog', b: 'played', bad: 'finished' },
+      sentiments: undefined,
+      history: [
+        { gameId: 'a', status: 'backlog', previousStatus: 'backlog', at: 1 },
+        { gameId: 'bad', status: 'finished', previousStatus: 'played', at: 2 },
+      ],
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.state.version).toBe(4)
+    expect(result.state.statuses).toEqual({ a: 'want_to_play', b: 'played' })
+    expect(result.state.sentiments).toEqual({})
+    expect(result.state.history).toEqual([
+      { gameId: 'a', status: 'want_to_play', previousStatus: 'want_to_play', at: 1 },
+    ])
+  })
+
+  it('coerces invalid schema v4 sentiment data without losing valid answers', async () => {
+    const result = await migrate({
+      ...emptyState(),
+      statuses: { a: 'completed' },
+      sentiments: { a: 'liked', b: 'fine', c: null },
+      history: [{
+        gameId: 'a',
+        status: 'completed',
+        previousStatus: 'playing',
+        sentiment: 'loved',
+        previousSentiment: 'fine',
+        at: 1,
+      }],
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.state.sentiments).toEqual({ a: 'liked' })
+    expect(result.state.history).toEqual([{
+      gameId: 'a',
+      status: 'completed',
+      previousStatus: 'playing',
+      sentiment: 'loved',
+      at: 1,
+    }])
   })
 })

@@ -1,4 +1,4 @@
-import type { Game, GameStatus, PlatformFamily, Viewer } from '../types'
+import type { Game, GameStatus, PlatformFamily, Sentiment, Viewer } from '../types'
 import { igdbImageUrl } from './igdb/images'
 import type { PersistedState } from '../store/types'
 
@@ -14,13 +14,14 @@ import type { PersistedState } from '../store/types'
  * rows until every one of them has been refetched.
  */
 
-export const BACKUP_VERSION = 2
+export const BACKUP_VERSION = 3
 
 export interface Backup {
   format: 'checkpoint-backup'
   version: number
   exportedAt: string
   statuses: Record<string, GameStatus>
+  sentiments: Record<string, Sentiment>
   history: PersistedState['history']
   calibratedViewer: PersistedState['calibratedViewer']
   dismissedRecommendationIds: string[]
@@ -38,6 +39,7 @@ export function buildBackup(state: PersistedState, pool: Record<string, Game>): 
     version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
     statuses: { ...state.statuses },
+    sentiments: { ...state.sentiments },
     history: state.history.map((record) => ({ ...record })),
     calibratedViewer: { ...state.calibratedViewer, platforms: [...state.calibratedViewer.platforms] },
     dismissedRecommendationIds: [...state.dismissedRecommendationIds],
@@ -75,10 +77,26 @@ const VALID_STATUSES = new Set<GameStatus>([
   'unresolved',
   'played',
   'not_played',
-  'backlog',
+  'want_to_play',
+  'playing',
+  'paused',
+  'dropped',
+  'completed',
+  'not_interested',
   'unsure',
 ])
-const ANSWER_STATUSES = new Set<GameStatus>(['played', 'not_played', 'backlog', 'unsure'])
+const ANSWER_STATUSES = new Set<GameStatus>([
+  'played',
+  'not_played',
+  'want_to_play',
+  'playing',
+  'paused',
+  'dropped',
+  'completed',
+  'not_interested',
+  'unsure',
+])
+const VALID_SENTIMENTS = new Set<Sentiment>(['loved', 'liked', 'mixed', 'disliked'])
 const VALID_PLATFORMS = new Set<PlatformFamily>([
   'nintendo-home',
   'nintendo-handheld',
@@ -110,17 +128,33 @@ export function validateBackup(raw: unknown): ValidationResult {
   if (!Number.isInteger(b.version) || b.version! < 1 || b.version! > BACKUP_VERSION) {
     return { ok: false, reason: 'That backup was made by a newer version of Checkpoint.' }
   }
+  const version = b.version!
   if (!isRecord(b.statuses)) {
     return { ok: false, reason: 'That backup has no answers in it.' }
   }
 
   const statusEntries = Object.entries(b.statuses)
   if (!statusEntries.length) return { ok: false, reason: 'That backup has no answers in it.' }
-  if (statusEntries.some(([id, status]) => !isId(id) || !ANSWER_STATUSES.has(status as GameStatus))) {
+  if (statusEntries.some(([id, status]) => !isId(id) || !isAnswerStatus(status, version))) {
     return { ok: false, reason: 'That backup contains an invalid answer.' }
   }
-  if (!Array.isArray(b.history) || !b.history.every(isHistoryRecord)) {
+  if (!Array.isArray(b.history) || !b.history.every((record) => isHistoryRecord(record, version))) {
     return { ok: false, reason: 'That backup contains invalid answer history.' }
+  }
+  if (version >= 3 && !isRecord(b.sentiments)) {
+    return { ok: false, reason: 'That backup contains invalid sentiments.' }
+  }
+  if (b.sentiments !== undefined && !isSentimentRecord(b.sentiments)) {
+    return { ok: false, reason: 'That backup contains invalid sentiments.' }
+  }
+  if (
+    b.sentiments !== undefined &&
+    Object.keys(b.sentiments).some((id) => {
+      const rawStatus = (b.statuses as Record<string, unknown>)[id]
+      return !supportsSentiment(normalizeStatus(rawStatus, version))
+    })
+  ) {
+    return { ok: false, reason: 'That backup attaches a feeling to an unplayed game.' }
   }
   if (!isViewer(b.calibratedViewer)) {
     return { ok: false, reason: 'That backup contains an invalid calibration profile.' }
@@ -144,10 +178,17 @@ export function validateBackup(raw: unknown): ValidationResult {
     ok: true,
     backup: {
       format: 'checkpoint-backup',
-      version: b.version!,
+      version,
       exportedAt: b.exportedAt!,
-      statuses: { ...b.statuses } as Record<string, GameStatus>,
-      history: b.history.map((record) => ({ ...record })),
+      statuses: Object.fromEntries(
+        statusEntries.map(([id, status]) => [id, normalizeStatus(status, version)]),
+      ),
+      sentiments: { ...b.sentiments } as Record<string, Sentiment>,
+      history: b.history.map((record) => ({
+        ...record,
+        status: normalizeStatus(record.status, version),
+        previousStatus: normalizeStatus(record.previousStatus, version),
+      })),
       calibratedViewer: {
         ...b.calibratedViewer,
         platforms: [...b.calibratedViewer.platforms],
@@ -179,15 +220,49 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string')
 }
 
-function isHistoryRecord(value: unknown): value is PersistedState['history'][number] {
+function isAnswerStatus(value: unknown, version: number): boolean {
+  return (version <= 2 && value === 'backlog') || ANSWER_STATUSES.has(value as GameStatus)
+}
+
+function isStatus(value: unknown, version: number): boolean {
+  return (version <= 2 && value === 'backlog') || VALID_STATUSES.has(value as GameStatus)
+}
+
+function normalizeStatus(value: unknown, version: number): GameStatus {
+  return version <= 2 && value === 'backlog' ? 'want_to_play' : value as GameStatus
+}
+
+function isSentimentRecord(value: unknown): value is Record<string, Sentiment> {
+  return isRecord(value) && Object.entries(value).every(
+    ([id, sentiment]) => isId(id) && VALID_SENTIMENTS.has(sentiment as Sentiment),
+  )
+}
+
+function isHistoryRecord(value: unknown, version: number): value is PersistedState['history'][number] {
   if (!isRecord(value)) return false
   return (
     isId(value.gameId) &&
-    VALID_STATUSES.has(value.status as GameStatus) &&
-    VALID_STATUSES.has(value.previousStatus as GameStatus) &&
+    isStatus(value.status, version) &&
+    isStatus(value.previousStatus, version) &&
+    (value.sentiment === undefined ||
+      (supportsSentiment(normalizeStatus(value.status, version)) &&
+        VALID_SENTIMENTS.has(value.sentiment as Sentiment))) &&
+    (value.previousSentiment === undefined ||
+      (supportsSentiment(normalizeStatus(value.previousStatus, version)) &&
+        VALID_SENTIMENTS.has(value.previousSentiment as Sentiment))) &&
     typeof value.at === 'number' &&
     Number.isFinite(value.at) &&
     value.at >= 0
+  )
+}
+
+function supportsSentiment(status: GameStatus): boolean {
+  return (
+    status === 'played' ||
+    status === 'playing' ||
+    status === 'paused' ||
+    status === 'dropped' ||
+    status === 'completed'
   )
 }
 
@@ -239,6 +314,7 @@ export type ImportMode = 'replace' | 'merge'
 
 export interface ImportOutcome {
   statuses: Record<string, GameStatus>
+  sentiments: Record<string, Sentiment>
   history: PersistedState['history']
   games: Game[]
   dismissedRecommendationIds: string[]
@@ -248,6 +324,7 @@ export interface ImportOutcome {
 
 export interface ImportCurrentState {
   statuses: Record<string, GameStatus>
+  sentiments: Record<string, Sentiment>
   history: PersistedState['history']
   dismissedRecommendationIds: readonly string[]
   calibratedViewer: Viewer
@@ -266,16 +343,27 @@ export function applyBackup(
   mode: ImportMode,
 ): ImportOutcome {
   const statuses = mode === 'replace' ? { ...backup.statuses } : { ...backup.statuses, ...current.statuses }
+  const sentiments = mode === 'replace'
+    ? { ...backup.sentiments }
+    : {
+        ...Object.fromEntries(
+          Object.entries(backup.sentiments).filter(([id]) => !(id in current.statuses)),
+        ),
+        ...current.sentiments,
+      }
 
   const history =
     mode === 'replace'
       ? backup.history
-      : [...backup.history, ...current.history].sort((a, b) => a.at - b.at)
+      : [
+          ...backup.history.filter((record) => !(record.gameId in current.statuses)),
+          ...current.history,
+        ].sort((a, b) => a.at - b.at)
 
   const dismissedRecommendationIds =
     mode === 'replace'
       ? [...backup.dismissedRecommendationIds]
-       : [...new Set([...current.dismissedRecommendationIds, ...backup.dismissedRecommendationIds])]
+      : [...new Set([...current.dismissedRecommendationIds, ...backup.dismissedRecommendationIds])]
   const currentHasCalibrationSignal =
     current.calibratedViewer.confidence > 0 ||
     current.calibratedViewer.birthYear > 0 ||
@@ -317,6 +405,7 @@ export function applyBackup(
 
   return {
     statuses,
+    sentiments,
     history,
     games,
     dismissedRecommendationIds,
