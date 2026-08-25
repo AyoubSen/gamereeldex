@@ -167,6 +167,10 @@ export function NextGamePicker({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <SourceChip candidate={candidate} />
+                {candidate.source === 'recommended' &&
+                  statuses[candidate.game.id] === 'not_played' && (
+                    <StatusChip status="not_played" />
+                  )}
                 <SentimentChip sentiment={sentiments[candidate.game.id]} />
               </div>
               <h3 className="mt-3 text-2xl leading-tight font-black tracking-tight">

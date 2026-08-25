@@ -32,9 +32,10 @@ guessing hard and being loudly wrong.
 heard of is a wasted question, since "never heard of it" and "did not play it"
 are the same swipe.
 
-`data/recommend.ts` builds *For You* and **penalises** it — a game you have
-already heard of is a wasted recommendation. It aims *just past* your depth
-ceiling where the deck aims just inside it.
+`data/recommend.ts` builds *For You* and **penalises** it — discovery should not
+collapse into the same famous games as the deck. A neutral *Not played yet*
+answer may resurface when it genuinely fits; explicit disinterest never does.
+It aims *just past* your depth ceiling where the deck aims just inside it.
 
 Every time these have been collapsed into one scorer, the result is a page
 recommending the ten most famous games of the last decade.
@@ -146,7 +147,7 @@ account, which also means there is no copy anywhere else.
 **The deck is deterministic.** Same pool, same answers, same viewer produces a
 byte-identical order. A reload mid-session returns the same next card.
 
-**Three gestures, four answers.** Right/left/up are played / never played /
+**Three gestures, four answers.** Right/left/up are played / not played yet /
 want to play. A played answer opens a quick progress and optional sentiment
 follow-up. `unsure` is button-and-keyboard only — down competes with scrolling
 on every touch device, and four directions was one too many in the app this

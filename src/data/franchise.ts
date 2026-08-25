@@ -1,4 +1,5 @@
 import type { Game, GameStatus } from '../types'
+import { suppressesRecommendationSiblings } from './recommend-policy'
 
 /**
  * Franchise clustering.
@@ -178,14 +179,8 @@ export function clustersOf(games: Game[]): Cluster[] {
     .sort((a, b) => b.games.length - a.games.length || a.franchise.localeCompare(b.franchise))
 }
 
-/**
- * Every franchise the player has already answered anything about.
- *
- * Used by the recommender to exclude whole series: suggesting Portal 2 to
- * someone who played Portal is a reminder, not a recommendation, and the same
- * is true of the eleventh Assassin's Creed.
- */
-export function answeredFranchises(
+/** Franchises hidden by decisive intent or possible prior play. */
+export function recommendationBlockedFranchises(
   games: Game[],
   statuses: Record<string, GameStatus>,
 ): Set<string> {
@@ -193,7 +188,7 @@ export function answeredFranchises(
   for (const g of games) {
     if (!g.franchise) continue
     const s = statuses[g.id] ?? 'unresolved'
-    if (s !== 'unresolved') out.add(g.franchise)
+    if (suppressesRecommendationSiblings(s)) out.add(g.franchise)
   }
   return out
 }

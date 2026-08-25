@@ -4,6 +4,10 @@ import { useStore } from '../store/store'
 import { provider } from '../data/providers'
 import { MIN_PLAYED_FOR_RECS, buildRails, recommend } from '../data/recommend'
 import {
+  isRecommendationEligibleStatus,
+  suppressesRecommendationSiblings,
+} from '../data/recommend-policy'
+import {
   adoptFirstRails,
   clearRecommendationOutcome,
   markRecommendationOutcome,
@@ -13,7 +17,7 @@ import {
   type RecommendationOutcome,
   type RecommendationOutcomes,
 } from '../data/recommend-session'
-import { Button, Chip, EmptyState, SectionTitle, Spinner } from './primitives'
+import { Button, Chip, EmptyState, SectionTitle, Spinner, StatusChip } from './primitives'
 import { Cover } from './Cover'
 import { STATUS_META, yearLabel } from './theme'
 import { GameDetails } from './GameDetails'
@@ -46,8 +50,8 @@ export function ForYouScreen() {
   /**
    * Keyed on the played ids, not on the whole statuses map.
    *
-   * Most answers are "never played" and cannot change a recommendation, so
-   * keying on `statuses` refetched the seeds on every single swipe — and each
+   * Most answers are "not played yet" and cannot change recommendation seeds,
+   * so keying on `statuses` refetched them on every single swipe — and each
    * refetch aborted the one before it, so the page never finished loading
    * during an active session.
    */
@@ -163,11 +167,11 @@ export function ForYouScreen() {
   ) => {
     answer(gameId, status, sentiment)
     if (!manifestIds.has(gameId)) return
-    if (status === 'unresolved') {
+    if (isRecommendationEligibleStatus(status)) {
       setOutcomes((current) => clearRecommendationOutcome(current, gameId))
       return
     }
-    markOutcome(gameId, outcomeLabel(status), true)
+    markOutcome(gameId, outcomeLabel(status), suppressesRecommendationSiblings(status))
   }
 
   const dismissVisibleRecommendation = (gameId: string) => {
@@ -247,6 +251,7 @@ export function ForYouScreen() {
                     <RecCard
                       key={rec.game.id}
                       rec={rec}
+                      status={statuses[rec.game.id]}
                       outcome={outcomes[rec.game.id]}
                       onOpen={setSelected}
                       onAnswer={answerRecommendation}
@@ -295,6 +300,7 @@ export function ForYouScreen() {
 
 function RecCard({
   rec,
+  status,
   outcome,
   onAnswer,
   onOpen,
@@ -302,6 +308,7 @@ function RecCard({
   onPlayed,
 }: {
   rec: Recommendation
+  status?: GameStatus
   outcome?: RecommendationOutcome
   onAnswer: (id: string, status: GameStatus, sentiment?: Sentiment) => void
   onOpen: (game: Game) => void
@@ -318,6 +325,11 @@ function RecCard({
         aria-label={`View details for ${game.name}`}
       >
         <Cover game={game} className="absolute inset-0 h-full w-full" />
+        {status === 'not_played' && (
+          <div className="absolute top-2 right-2">
+            <StatusChip status={status} />
+          </div>
+        )}
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink-950 to-transparent p-2.5 pt-8">
           <p className="line-clamp-2 text-xs leading-tight font-semibold">{game.name}</p>
           <p className="mt-0.5 font-mono text-[11px] text-ink-400">{yearLabel(game)}</p>

@@ -54,9 +54,23 @@ test('recommendations keep their identity and position after actions and dialogs
 
   await cards.nth(1).click()
   await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('button', { name: /^Not played yet/ }).click()
   await page.getByRole('button', { name: 'Close' }).click()
   await expect(page.getByRole('dialog')).toBeHidden()
 
   expect(await recommendationNames(page)).toEqual(beforeNames)
   expect(await positions(cards, measured)).toEqual(beforePositions)
+  await expect(cards.nth(1).getByText('Not played', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Choose for me' }).click()
+  await page.getByRole('button', { name: 'Recommended', exact: true }).click()
+  await expect(page.getByRole('dialog').getByText('Not played', { exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog')).toContainText(beforeNames[1])
+  await page.getByRole('button', { name: 'Close' }).click()
+
+  await page.getByRole('button', { name: 'Library', exact: true }).click()
+  await page.getByRole('button', { name: 'For you', exact: true }).click()
+  const resurfaced = page.getByRole('button', { name: `View details for ${beforeNames[1]}` })
+  await expect(resurfaced).toBeVisible()
+  await expect(resurfaced.getByText('Not played', { exact: true })).toBeVisible()
 })

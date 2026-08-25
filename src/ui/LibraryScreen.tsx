@@ -58,7 +58,7 @@ export function LibraryScreen() {
     for (const [id, status] of Object.entries(statuses)) {
       if (status === 'unresolved') continue
       if (!matchesFilter(status, filter)) continue
-      // "Never played" is the largest group by far and the least interesting to
+      // "Not played yet" is the largest group by far and the least interesting to
       // look at, so it is opt-in rather than mixed into "Everything".
       if (filter === 'all' && status === 'not_played' && !prefs.showNotPlayed) continue
       const g = pool[id]

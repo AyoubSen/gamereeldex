@@ -47,13 +47,14 @@ function queues({
 }
 
 describe('buildPickerQueues', () => {
-  it('uses only Playing, Paused, Want to play, and unresolved recommendations', () => {
+  it('uses lifecycle sources plus unresolved and Not played yet recommendations', () => {
     const games = [
       game('playing'),
       game('paused'),
       game('wanted'),
       game('completed'),
       game('recommended'),
+      game('not-played-rec'),
       game('resolved-rec'),
     ]
     const statuses: Record<string, GameStatus> = {
@@ -61,12 +62,14 @@ describe('buildPickerQueues', () => {
       paused: 'paused',
       wanted: 'want_to_play',
       completed: 'completed',
+      'not-played-rec': 'not_played',
       'resolved-rec': 'not_interested',
       orphan: 'playing',
     }
     const recommendations: Recommendation[] = [
       { game: games[4], score: 10, reasons: ['Fits your taste'] },
-      { game: games[5], score: 9, reasons: ['Should be excluded'] },
+      { game: games[5], score: 9, reasons: ['Worth another look'] },
+      { game: games[6], score: 8, reasons: ['Should be excluded'] },
     ]
 
     const result = queues({ games, statuses, recommendations })
@@ -74,12 +77,16 @@ describe('buildPickerQueues', () => {
     expect(result.playing.map((item) => item.game.id)).toEqual(['playing'])
     expect(result.paused.map((item) => item.game.id)).toEqual(['paused'])
     expect(result.want_to_play.map((item) => item.game.id)).toEqual(['wanted'])
-    expect(result.recommended.map((item) => item.game.id)).toEqual(['recommended'])
+    expect(result.recommended.map((item) => item.game.id)).toEqual([
+      'recommended',
+      'not-played-rec',
+    ])
     expect(result.anything.map((item) => item.game.id)).toEqual([
       'playing',
       'paused',
       'wanted',
       'recommended',
+      'not-played-rec',
     ])
   })
 

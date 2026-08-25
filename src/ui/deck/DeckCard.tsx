@@ -11,7 +11,7 @@ import { STATUS_META, alpha, platformSummary, tintOf, yearLabel } from '../theme
  * Three gestures, not four:
  *
  *   right   played
- *   left    never played
+ *   left    not played yet
  *   up      want to play
  *
  * `unsure` is reachable by button and keyboard only. Four directions was tried

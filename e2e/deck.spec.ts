@@ -27,7 +27,7 @@ test('one tap advances to the already-visible next game', async ({ page }, testI
   const nextTitle = await page.locator('article h2').nth(1).textContent()
 
   await activate(
-    page.getByRole('button', { name: 'Mark as never played' }),
+    page.getByRole('button', { name: 'Mark as not played yet' }),
     testInfo.project.name === 'mobile-chromium',
   )
 
@@ -39,12 +39,12 @@ test('viewer refitting does not replace the next card', async ({ page }, testInf
   const touch = testInfo.project.name === 'mobile-chromium'
   for (let i = 0; i < 9; i++) {
     const before = await queueCount(page)
-    await activate(page.getByRole('button', { name: 'Mark as never played' }), touch)
+    await activate(page.getByRole('button', { name: 'Mark as not played yet' }), touch)
     await expect(page.getByText(`${before - 1} in the queue`)).toBeVisible()
   }
 
   const nextTitle = await page.locator('article h2').nth(1).textContent()
-  await activate(page.getByRole('button', { name: 'Mark as never played' }), touch)
+  await activate(page.getByRole('button', { name: 'Mark as not played yet' }), touch)
   await expect(page.locator('.deck-card-live h2')).toHaveText(nextTitle ?? '')
 })
 

@@ -557,6 +557,7 @@ describe('buildProfile', () => {
       game({ id: 'disliked', themes: ['Cozy'], genres: ['Simulation'], developer: 'Avoid Dev' }),
       game({ id: 'mixed', themes: ['Drama'], genres: ['Adventure'] }),
       game({ id: 'wanted', themes: ['Wishlist'], genres: ['RPG'] }),
+      game({ id: 'not-played', themes: ['Neutral'], genres: ['RPG'] }),
       game({ id: 'no-interest', themes: ['Sport'], genres: ['Sport'], developer: 'No Dev' }),
     ]
     const statuses: Record<string, GameStatus> = {
@@ -569,6 +570,7 @@ describe('buildProfile', () => {
       disliked: 'completed',
       mixed: 'played',
       wanted: 'want_to_play',
+      'not-played': 'not_played',
       'no-interest': 'not_interested',
     }
     const sentiments: Record<string, Sentiment> = {
@@ -610,6 +612,8 @@ describe('buildProfile', () => {
     ])
     expect(profile.negativeThemes.some((x) => x.name === 'Roguelike')).toBe(false)
     expect(profile.themes.some((x) => x.name === 'Wishlist')).toBe(false)
+    expect(profile.themes.some((x) => x.name === 'Neutral')).toBe(false)
+    expect(profile.negativeThemes.some((x) => x.name === 'Neutral')).toBe(false)
     expect(profile.playedIds).toEqual([
       'loved',
       'liked',
@@ -715,7 +719,7 @@ describe('recommend', () => {
     expect(recommend({ profile, pool, statuses })).toEqual([])
   })
 
-  it('excludes the whole franchise of anything answered', () => {
+  it('excludes the whole franchise after a decisive answer', () => {
     // Recommending Portal 2 to someone who played Portal is a reminder.
     const liked = Array.from({ length: 6 }, (_, i) =>
       game({ id: `p${i}`, themes: ['Horror'], franchise: i === 0 ? 'Portal' : undefined }),
@@ -732,16 +736,37 @@ describe('recommend', () => {
     expect(recs.find((r) => r.game.id === 'other')).toBeDefined()
   })
 
-  it('never returns an already-answered game', () => {
-    const liked = Array.from({ length: 8 }, (_, i) => game({ id: `p${i}`, themes: ['Horror'] }))
-    const statuses = played(liked)
-    const pool = [...liked, game({ id: 'new', themes: ['Horror'] })]
+  it('does not let Not played yet suppress its franchise', () => {
+    const training = Array.from({ length: 5 }, (_, i) =>
+      game({ id: `training-${i}`, themes: ['Horror'] }),
+    )
+    const seen = game({ id: 'seen', themes: ['Horror'], franchise: 'Portal' })
+    const sequel = game({ id: 'sequel', themes: ['Horror'], franchise: 'Portal' })
+    const pool = [...training, seen, sequel]
+    const statuses: Record<string, GameStatus> = {
+      ...played(training),
+      seen: 'not_played',
+    }
     const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [], {})
-    const recs = recommend({ profile, pool, statuses })
-    expect(recs.every((r) => statuses[r.game.id] === undefined)).toBe(true)
+
+    expect(recommend({ profile, pool, statuses }).map((rec) => rec.game.id)).toEqual([
+      'seen',
+      'sequel',
+    ])
   })
 
-  it('excludes every resolved lifecycle status', () => {
+  it('returns unresolved and Not played yet candidates', () => {
+    const liked = Array.from({ length: 8 }, (_, i) => game({ id: `p${i}`, themes: ['Horror'] }))
+    const seen = game({ id: 'seen', themes: ['Horror'] })
+    const fresh = game({ id: 'new', themes: ['Horror'] })
+    const statuses: Record<string, GameStatus> = { ...played(liked), seen: 'not_played' }
+    const pool = [...liked, seen, fresh]
+    const profile = buildProfile(Object.fromEntries(pool.map((g) => [g.id, g])), statuses, [], {})
+    const recs = recommend({ profile, pool, statuses })
+    expect(recs.map((rec) => rec.game.id)).toEqual(['new', 'seen'])
+  })
+
+  it('excludes every resolved lifecycle status except Not played yet', () => {
     const training = Array.from({ length: 5 }, (_, i) =>
       game({ id: `training-${i}`, themes: ['Horror'] }),
     )
@@ -773,13 +798,17 @@ describe('recommend', () => {
     )
 
     expect(recommend({ profile, pool, statuses }).map((rec) => rec.game.id)).toEqual([
+      'resolved-not_played',
       'still-unresolved',
     ])
   })
 
   it('never returns a dismissed recommendation', () => {
     const liked = Array.from({ length: 8 }, (_, i) => game({ id: `p${i}`, themes: ['Horror'] }))
-    const statuses = played(liked)
+    const statuses: Record<string, GameStatus> = {
+      ...played(liked),
+      dismissed: 'not_played',
+    }
     const pool = [
       ...liked,
       game({ id: 'dismissed', themes: ['Horror'] }),

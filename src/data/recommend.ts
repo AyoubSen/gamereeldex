@@ -1,17 +1,18 @@
 import type { Game, GameStatus, Recommendation, TasteProfile, Viewer } from '../types'
-import { answeredFranchises } from './franchise'
+import { recommendationBlockedFranchises } from './franchise'
 import { tasteVectors, type TasteVectors } from './profile'
+import { isRecommendationEligibleStatus } from './recommend-policy'
 import { CURRENT_YEAR, depthCeiling, eraAffinity, fameOf, hasSignal, obscurityOf } from './viewer'
 
 /**
  * For You.
  *
  * This file inverts the deck. `ranking.ts` rewards reach, because a game nobody
- * has heard of is a wasted question — a recommender must not, because a game
- * the player has already heard of is a wasted recommendation. The two share the
- * viewer model and almost nothing else, and every time they have been collapsed
- * into one scorer the result has been a page that recommends the ten most
- * famous games of the last decade.
+ * has heard of is a wasted question. A recommender keeps reach faint because
+ * familiarity alone is not taste. The two share the viewer model and almost
+ * nothing else. Neutral Not played yet answers may resurface here when they fit;
+ * collapsing the scorers would still produce the ten most famous games of the
+ * last decade.
  */
 
 /**
@@ -40,18 +41,17 @@ export function recommend(opts: RecommendOptions): Recommendation[] {
   if (profile.playedIds.length < MIN_PLAYED_FOR_RECS) return []
 
   const vectors = tasteVectors(profile, pool)
-  const excludedFranchises = answeredFranchises(pool, statuses)
+  const excludedFranchises = recommendationBlockedFranchises(pool, statuses)
   const dismissed = new Set(opts.dismissedRecommendationIds ?? [])
 
   const out: Recommendation[] = []
 
   for (const game of pool) {
-    if ((statuses[game.id] ?? 'unresolved') !== 'unresolved') continue
+    if (!isRecommendationEligibleStatus(statuses[game.id])) continue
     if (dismissed.has(game.id)) continue
 
-    // Whole-franchise exclusion, not just the answered entry. Recommending
-    // Portal 2 to someone who played Portal is a reminder, not a
-    // recommendation, and the same goes for the next Assassin's Creed.
+    // Whole-franchise exclusion follows decisive intent or possible prior play.
+    // A factual Not played yet answer remains neutral for the whole series.
     if (game.franchise && excludedFranchises.has(game.franchise)) continue
 
     const scored = scoreCandidate(game, vectors, profile, viewer, seeded?.has(game.id) ?? false)

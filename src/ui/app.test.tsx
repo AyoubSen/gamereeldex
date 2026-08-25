@@ -65,7 +65,8 @@ const recommendationNames = () =>
 function buttonWith(label: string): HTMLButtonElement {
   const buttons = [...container.querySelectorAll('button')]
   const want = label.toLowerCase()
-  const textOf = (b: Element) => (b.textContent ?? '').trim().toLowerCase()
+  const textOf = (b: Element) =>
+    (b.textContent ?? '').trim().toLowerCase().replace(/^[←→↑?]+\s*/, '')
 
   // Exact first. "You" and "For you" are both real tabs, and a substring match
   // silently picks the wrong one.
@@ -101,7 +102,7 @@ describe('app', () => {
     // ranking pass threw, this is empty.
     expect(text()).toContain('in the queue')
     expect(text()).toContain('Played')
-    expect(text()).toContain('Never')
+    expect(text()).toContain('Not played')
   })
 
   it('deals actual cards from the offline catalogue', async () => {
@@ -126,11 +127,11 @@ describe('app', () => {
   it('keeps the already-visible next card on top when the viewer refits', async () => {
     await mount()
     await click(buttonWith('Skip'))
-    for (let i = 0; i < 9; i++) await click(buttonWith('Never'))
+    for (let i = 0; i < 9; i++) await click(buttonWith('Not played'))
 
     const next = container.querySelectorAll('article h2')[1]?.textContent
     expect(next).toBeTruthy()
-    await click(buttonWith('Never'))
+    await click(buttonWith('Not played'))
 
     expect(container.querySelector('.deck-card-live h2')?.textContent).toBe(next)
   })
@@ -424,6 +425,30 @@ describe('app', () => {
     expect(text()).toContain('Dismissed')
   })
 
+  it('keeps Not played yet neutral and available to the picker', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    for (let i = 0; i < 5; i++) await markPlayedSome()
+    await click(buttonWith('For you'))
+
+    const before = recommendationNames()
+    const first = container.querySelector<HTMLButtonElement>(
+      'button[aria-label^="View details for "]',
+    )!
+    await click(first)
+    await click(buttonWith('Not played yet'))
+    await click(container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!)
+
+    expect(recommendationNames()).toEqual(before)
+    expect(first.textContent).toContain('Not played')
+    expect(buttonWith('Want')).toBeTruthy()
+
+    await click(buttonWith('Choose for me'))
+    await click(buttonWith('Recommended'))
+    expect(text()).toContain('Not played')
+    expect(text()).toContain(before[0])
+  })
+
   it('lets an older library answer be corrected', async () => {
     await mount()
     await click(buttonWith('Skip'))
@@ -433,7 +458,7 @@ describe('app', () => {
     const item = container.querySelector<HTMLButtonElement>('button[aria-label^="View and edit"]')
     expect(item).toBeTruthy()
     await click(item!)
-    await click(buttonWith('Never'))
+    await click(buttonWith('Not played yet'))
 
     expect(text()).toContain('Nothing here yet')
   })

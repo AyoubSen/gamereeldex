@@ -1,4 +1,5 @@
 import type { AnswerRecord, Game, GameStatus, Recommendation, Sentiment } from '../types'
+import { isRecommendationEligibleStatus } from './recommend-policy'
 
 export type PickerSource = 'playing' | 'paused' | 'want_to_play' | 'recommended'
 export type PickerFilter = 'anything' | PickerSource
@@ -75,7 +76,7 @@ export function buildPickerQueues({
   const paused = lifecycle('paused')
   const wantToPlay = lifecycle('want_to_play')
   const recommended = recommendations
-    .filter((rec) => (statuses[rec.game.id] ?? 'unresolved') === 'unresolved')
+    .filter((rec) => isRecommendationEligibleStatus(statuses[rec.game.id]))
     .map((rec) => ({
       game: pool[rec.game.id] ?? rec.game,
       source: 'recommended' as const,

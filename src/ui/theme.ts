@@ -71,11 +71,11 @@ export const STATUS_META: Record<
     key: '?',
   },
   not_played: {
-    label: 'Never played',
-    short: 'Never',
-    description: 'Haven\'t played it.',
-    color: 'var(--color-never)',
-    verb: 'Mark as never played',
+    label: 'Not played yet',
+    short: 'Not played',
+    description: 'Haven\'t played it yet; no judgment about interest.',
+    color: 'var(--color-not-played)',
+    verb: 'Mark as not played yet',
     key: '←',
   },
 }
