@@ -79,15 +79,16 @@ export function NextGamePicker({
             One choice from what you are playing, paused, saved, and what fits your taste.
           </p>
 
-          {sourceCounts.length > 0 && (
-            <div className="mt-4 flex flex-wrap gap-2" aria-label="Available picker sources">
-              {sourceCounts.map(({ key, label }) => (
-                <Chip key={key} tone="muted">
-                  {queues[key].length} {label.toLowerCase()}
-                </Chip>
-              ))}
-            </div>
-          )}
+          <div
+            className="no-scrollbar mt-4 flex h-9 gap-2 overflow-x-auto"
+            aria-label="Available picker sources"
+          >
+            {sourceCounts.map(({ key, label }) => (
+              <Chip key={key} tone="muted">
+                {queues[key].length} {label.toLowerCase()}
+              </Chip>
+            ))}
+          </div>
 
           <div className="mt-5">
             <Button variant="primary" onClick={launch} disabled={queues.anything.length === 0}>
@@ -95,12 +96,14 @@ export function NextGamePicker({
             </Button>
           </div>
 
-          {queues.anything.length === 0 && (
-            <p className="mt-3 text-xs leading-relaxed text-ink-400">
-              Mark games as Want to play, Playing, or Paused to build your choices.
-              Recommendations join once Checkpoint knows enough about your taste.
-            </p>
-          )}
+          <p
+            className={`mt-3 min-h-10 text-xs leading-relaxed text-ink-400 ${
+              queues.anything.length > 0 ? 'invisible' : ''
+            }`}
+          >
+            Mark games as Want to play, Playing, or Paused to build your choices.
+            Recommendations join once Checkpoint knows enough about your taste.
+          </p>
         </div>
       </Panel>
 

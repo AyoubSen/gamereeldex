@@ -57,6 +57,11 @@ async function mount() {
 
 const text = () => container.textContent ?? ''
 
+const recommendationNames = () =>
+  [...container.querySelectorAll<HTMLButtonElement>('button[aria-label^="View details for "]')].map(
+    (button) => button.getAttribute('aria-label')!.replace('View details for ', ''),
+  )
+
 function buttonWith(label: string): HTMLButtonElement {
   const buttons = [...container.querySelectorAll('button')]
   const want = label.toLowerCase()
@@ -345,14 +350,78 @@ describe('app', () => {
     await click(buttonWith('Skip'))
     for (let i = 0; i < 5; i++) await markPlayedSome()
     await click(buttonWith('For you'))
+    const before = recommendationNames()
     await click(buttonWith('Choose for me'))
 
     expect(text()).toContain('Recommended')
     await click(buttonWith('Start this'))
+    expect(recommendationNames()).toEqual(before)
+    expect(text()).toContain('Now playing')
     await click(buttonWith('Library'))
 
     expect(text()).toContain('6 answered')
     expect(buttonWith('In progress 1')).toBeTruthy()
+  })
+
+  it('keeps every recommendation in place until suggestions are refreshed', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    for (let i = 0; i < 5; i++) await markPlayedSome()
+    await click(buttonWith('For you'))
+
+    const before = recommendationNames()
+    expect(before.length).toBeGreaterThan(2)
+    await click(buttonWith('Want'))
+
+    expect(recommendationNames()).toEqual(before)
+    expect(text()).toContain('Added to Want to play')
+    const refresh = buttonWith('New suggestions')
+    expect(refresh.className).not.toContain('invisible')
+
+    await click(refresh)
+    expect(recommendationNames()).not.toContain(before[0])
+  })
+
+  it('keeps recommendation order stable after Played and details actions', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    for (let i = 0; i < 5; i++) await markPlayedSome()
+    await click(buttonWith('For you'))
+
+    const beforePlayed = recommendationNames()
+    await click(buttonWith('Played'))
+    await click(buttonWith('Played some'))
+    await click(buttonWith('Skip for now'))
+    expect(recommendationNames()).toEqual(beforePlayed)
+    expect(text()).toContain('Played some')
+
+    const available = container.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label^="View details for "]',
+    )[1]
+    expect(available).toBeTruthy()
+    const beforeDetails = recommendationNames()
+    await click(available!)
+    await click(buttonWith('Want to play'))
+    await click(container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!)
+
+    expect(recommendationNames()).toEqual(beforeDetails)
+    expect(text()).toContain('Added to Want to play')
+  })
+
+  it('keeps recommendation order stable after No interest and Dismiss', async () => {
+    await mount()
+    await click(buttonWith('Skip'))
+    for (let i = 0; i < 5; i++) await markPlayedSome()
+    await click(buttonWith('For you'))
+
+    const beforeNoInterest = recommendationNames()
+    await click(buttonWith('No interest'))
+    expect(recommendationNames()).toEqual(beforeNoInterest)
+    expect(text()).toContain('Not interested')
+
+    await click(buttonWith('Dismiss'))
+    expect(recommendationNames()).toEqual(beforeNoInterest)
+    expect(text()).toContain('Dismissed')
   })
 
   it('lets an older library answer be corrected', async () => {

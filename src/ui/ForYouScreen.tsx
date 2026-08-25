@@ -1,9 +1,19 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { Game, GameStatus, Recommendation } from '../types'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Game, GameStatus, Recommendation, Sentiment } from '../types'
 import { useStore } from '../store/store'
 import { provider } from '../data/providers'
 import { MIN_PLAYED_FOR_RECS, buildRails, recommend } from '../data/recommend'
-import { Banner, Chip, EmptyState, SectionTitle, Spinner } from './primitives'
+import {
+  adoptFirstRails,
+  clearRecommendationOutcome,
+  markRecommendationOutcome,
+  railManifestKey,
+  recommendationIds,
+  snapshotRails,
+  type RecommendationOutcome,
+  type RecommendationOutcomes,
+} from '../data/recommend-session'
+import { Button, Chip, EmptyState, SectionTitle, Spinner } from './primitives'
 import { Cover } from './Cover'
 import { STATUS_META, yearLabel } from './theme'
 import { GameDetails } from './GameDetails'
@@ -84,7 +94,7 @@ export function ForYouScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedKey, signalCount])
 
-  const recommendations = useMemo(
+  const liveRecommendations = useMemo(
     () =>
       recommend({
         profile,
@@ -96,10 +106,80 @@ export function ForYouScreen() {
       }),
     [profile, pool, statuses, viewer, seeded, dismissedRecommendationIds],
   )
-  const rails = useMemo(
-    () => buildRails(recommendations, viewer, profile),
-    [recommendations, viewer, profile],
+  const liveRails = useMemo(
+    () => buildRails(liveRecommendations, viewer, profile),
+    [liveRecommendations, viewer, profile],
   )
+  const [manifest, setManifest] = useState(() => snapshotRails(liveRails))
+  const [outcomes, setOutcomes] = useState<RecommendationOutcomes>({})
+  const hasPresented = useRef(manifest.some((rail) => rail.items.length > 0))
+  const liveManifestKey = railManifestKey(liveRails)
+  const visibleManifestKey = railManifestKey(manifest)
+
+  // Empty sessions may adopt their first useful result automatically because
+  // there is no existing order to disrupt. Once cards have been shown, only an
+  // explicit refresh may replace their rail or position.
+  useEffect(() => {
+    const adopted = adoptFirstRails(manifest, liveRails, hasPresented.current)
+    if (adopted === manifest) return
+    hasPresented.current = true
+    setManifest(adopted)
+  }, [liveRails, manifest])
+
+  const manifestIds = useMemo(() => recommendationIds(manifest), [manifest])
+  const manifestGames = useMemo(
+    () =>
+      new Map(
+        manifest.flatMap((rail) => rail.items.map((item) => [item.game.id, item.game] as const)),
+      ),
+    [manifest],
+  )
+  const pickerRecommendations = useMemo(
+    () =>
+      manifest
+        .flatMap((rail) => rail.items)
+        .filter((item) => outcomes[item.game.id] === undefined),
+    [manifest, outcomes],
+  )
+  const hasNewSuggestions =
+    hasPresented.current && liveManifestKey !== visibleManifestKey
+
+  const markOutcome = (
+    gameId: string,
+    label: string,
+    excludeFranchise: boolean,
+  ) => {
+    const game = manifestGames.get(gameId)
+    if (!game) return
+    setOutcomes((current) =>
+      markRecommendationOutcome(current, manifest, game, label, excludeFranchise),
+    )
+  }
+
+  const answerRecommendation = (
+    gameId: string,
+    status: GameStatus,
+    sentiment?: Sentiment,
+  ) => {
+    answer(gameId, status, sentiment)
+    if (!manifestIds.has(gameId)) return
+    if (status === 'unresolved') {
+      setOutcomes((current) => clearRecommendationOutcome(current, gameId))
+      return
+    }
+    markOutcome(gameId, outcomeLabel(status), true)
+  }
+
+  const dismissVisibleRecommendation = (gameId: string) => {
+    dismissRecommendation(gameId)
+    markOutcome(gameId, 'Dismissed', false)
+  }
+
+  const refreshSuggestions = () => {
+    setManifest(snapshotRails(liveRails))
+    setOutcomes({})
+    if (liveRails.some((rail) => rail.items.length > 0)) hasPresented.current = true
+  }
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-5 pb-nav">
@@ -110,8 +190,8 @@ export function ForYouScreen() {
         statuses={statuses}
         sentiments={sentiments}
         history={history}
-        recommendations={recommendations}
-        onPlay={(game) => answer(game.id, 'playing', sentiments[game.id])}
+        recommendations={pickerRecommendations}
+        onPlay={(game) => answerRecommendation(game.id, 'playing', sentiments[game.id])}
         onOpenDetails={setPickerDetails}
       />
 
@@ -124,15 +204,31 @@ export function ForYouScreen() {
         />
       ) : (
         <>
-          {enrichmentFailed && (
-            <div className="mb-5">
-              <Banner>Showing recommendations from games already on this device.</Banner>
-            </div>
+          <div className="mb-5 flex h-11 items-center justify-between gap-3" aria-live="polite">
+            <p className="min-w-0 truncate font-mono text-[11px] text-ink-400">
+              {loading
+                ? 'Checking for newer suggestions'
+                : hasNewSuggestions
+                  ? 'New suggestions are ready'
+                  : enrichmentFailed
+                    ? 'Using games already on this device'
+                    : 'Suggestions stay fixed until refreshed'}
+            </p>
+            <Button
+              variant="ghost"
+              onClick={refreshSuggestions}
+              disabled={loading}
+              className={hasNewSuggestions ? 'shrink-0' : 'invisible shrink-0'}
+            >
+              New suggestions
+            </Button>
+          </div>
+
+          {(loading || liveRails.length > 0) && manifest.length === 0 && (
+            <Spinner label="Working out what fits" />
           )}
 
-          {loading && rails.length === 0 && <Spinner label="Working out what fits" />}
-
-          {!loading && rails.length === 0 && (
+          {!loading && liveRails.length === 0 && manifest.length === 0 && (
             <EmptyState
               title="Nothing to suggest yet"
               body="Keep swiping — there is not enough in the pool that matches what you have played."
@@ -140,7 +236,7 @@ export function ForYouScreen() {
           )}
 
           <div className="space-y-8">
-            {rails.map((rail) => (
+            {manifest.map((rail) => (
               <section key={rail.id}>
                 <div className="mb-3">
                   <h2 className="text-base font-bold">{rail.title}</h2>
@@ -151,10 +247,11 @@ export function ForYouScreen() {
                     <RecCard
                       key={rec.game.id}
                       rec={rec}
+                      outcome={outcomes[rec.game.id]}
                       onOpen={setSelected}
-                      onAnswer={answer}
+                      onAnswer={answerRecommendation}
                       onPlayed={setPendingPlayed}
-                      onDismiss={dismissRecommendation}
+                      onDismiss={dismissVisibleRecommendation}
                     />
                   ))}
                 </ul>
@@ -170,8 +267,8 @@ export function ForYouScreen() {
         sentiment={selected ? sentiments[selected.id] : undefined}
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
-        onAnswer={answer}
-        onDismiss={dismissRecommendation}
+        onAnswer={answerRecommendation}
+        onDismiss={dismissVisibleRecommendation}
       />
 
       <GameDetails
@@ -180,7 +277,7 @@ export function ForYouScreen() {
         sentiment={pickerDetails ? sentiments[pickerDetails.id] : undefined}
         open={Boolean(pickerDetails)}
         onClose={() => setPickerDetails(null)}
-        onAnswer={answer}
+        onAnswer={answerRecommendation}
       />
 
       <PlayedFollowup
@@ -188,7 +285,7 @@ export function ForYouScreen() {
         open={Boolean(pendingPlayed)}
         onCancel={() => setPendingPlayed(null)}
         onComplete={(status, sentiment) => {
-          if (pendingPlayed) answer(pendingPlayed.id, status, sentiment)
+          if (pendingPlayed) answerRecommendation(pendingPlayed.id, status, sentiment)
           setPendingPlayed(null)
         }}
       />
@@ -198,13 +295,15 @@ export function ForYouScreen() {
 
 function RecCard({
   rec,
+  outcome,
   onAnswer,
   onOpen,
   onDismiss,
   onPlayed,
 }: {
   rec: Recommendation
-  onAnswer: (id: string, status: GameStatus) => void
+  outcome?: RecommendationOutcome
+  onAnswer: (id: string, status: GameStatus, sentiment?: Sentiment) => void
   onOpen: (game: Game) => void
   onDismiss: (id: string) => void
   onPlayed: (game: Game) => void
@@ -227,16 +326,36 @@ function RecCard({
 
       {reasons[0] && <p className="mt-1.5 line-clamp-2 text-xs leading-snug text-ink-400">{reasons[0]}</p>}
 
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
-        <Chip onClick={() => onPlayed(game)}>
-          <span style={{ color: STATUS_META.played.color }}>Played</span>
-        </Chip>
-        <Chip onClick={() => onAnswer(game.id, 'want_to_play')}>
-          <span style={{ color: STATUS_META.want_to_play.color }}>Want</span>
-        </Chip>
-        <Chip onClick={() => onAnswer(game.id, 'not_interested')}>No interest</Chip>
-        <Chip onClick={() => onDismiss(game.id)}>Dismiss</Chip>
+      <div className="mt-1.5 h-[5.25rem]">
+        {outcome ? (
+          <div
+            role="status"
+            className="clip-btn flex h-full items-center border border-ink-700 bg-ink-850 px-3 text-xs font-semibold text-ink-200"
+          >
+            {outcome.label}
+          </div>
+        ) : (
+          <div className="grid h-full grid-cols-2 grid-rows-2 gap-x-1.5 gap-y-3">
+            <Chip compact onClick={() => onPlayed(game)}>
+              <span style={{ color: STATUS_META.played.color }}>Played</span>
+            </Chip>
+            <Chip compact onClick={() => onAnswer(game.id, 'want_to_play')}>
+              <span style={{ color: STATUS_META.want_to_play.color }}>Want</span>
+            </Chip>
+            <Chip compact onClick={() => onAnswer(game.id, 'not_interested')}>
+              No interest
+            </Chip>
+            <Chip compact onClick={() => onDismiss(game.id)}>Dismiss</Chip>
+          </div>
+        )}
       </div>
     </li>
   )
+}
+
+function outcomeLabel(status: Exclude<GameStatus, 'unresolved'>): string {
+  if (status === 'playing') return 'Now playing'
+  if (status === 'want_to_play') return 'Added to Want to play'
+  if (status === 'not_interested') return 'Not interested'
+  return STATUS_META[status].label
 }

@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  type ButtonHTMLAttributes,
+  type ReactNode,
+} from 'react'
 import type { GameStatus, Sentiment } from '../types'
 import { SENTIMENT_META, STATUS_META } from './theme'
 
@@ -87,11 +94,13 @@ export function Chip({
   selected,
   onClick,
   tone = 'neutral',
+  compact = false,
   children,
 }: {
   selected?: boolean
   onClick?: () => void
   tone?: 'neutral' | 'muted'
+  compact?: boolean
   children: ReactNode
 }) {
   const base = 'inline-flex items-center px-2.5 py-1 text-xs font-medium'
@@ -116,7 +125,8 @@ export function Chip({
       onClick={onClick}
       aria-pressed={selected}
       className={cx(
-        'tap-48 clip-btn h-9 shrink-0 border px-3.5 text-sm font-medium transition-colors',
+        'tap-48 clip-btn h-9 shrink-0 border font-medium transition-colors',
+        compact ? 'px-1 text-[11px]' : 'px-3.5 text-sm',
         selected
           ? 'border-accent-500 bg-accent-500/15 text-accent-500'
           : 'border-ink-700 bg-ink-850 text-ink-300 hover:border-ink-600 hover:text-ink-100',
@@ -260,6 +270,7 @@ export function Dialog({
   const panelRef = useRef<HTMLDivElement>(null)
   const restoreTo = useRef<HTMLElement | null>(null)
   const titleId = useId()
+  const closeFromEffect = useEffectEvent(onClose)
 
   useEffect(() => {
     if (!open) return
@@ -287,7 +298,7 @@ export function Dialog({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
-        onClose()
+        closeFromEffect()
         return
       }
       if (e.key !== 'Tab') return
@@ -316,7 +327,7 @@ export function Dialog({
       if (scrollRoot) scrollRoot.style.overflow = scrollRootOverflow ?? ''
       restoreTo.current?.focus?.({ preventScroll: true })
     }
-  }, [open, onClose])
+  }, [open])
 
   if (!open) return null
 

@@ -79,7 +79,7 @@ export function Shell() {
         </div>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto px-safe">
+      <main className="app-scroll-root min-h-0 flex-1 overflow-y-auto px-safe">
         {tab === 'deck' && <DeckScreen />}
         {tab === 'library' && <LibraryScreen />}
         {tab === 'foryou' && <ForYouScreen />}

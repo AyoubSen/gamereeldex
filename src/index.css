@@ -116,6 +116,11 @@ img {
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+/** Keep modal scroll locking from changing the content width on desktop. */
+.app-scroll-root {
+  scrollbar-gutter: stable;
+}
+
 /** Clears the fixed bottom nav, plus whatever the device puts underneath it. */
 .pb-nav {
   padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
