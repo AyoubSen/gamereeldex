@@ -124,7 +124,7 @@ export function LibraryScreen() {
         <Button onClick={() => setFinding(true)}>Find a game</Button>
       </div>
 
-      <div className="no-scrollbar mb-3 flex gap-2 overflow-x-auto pb-1">
+      <div className="mb-3 flex flex-wrap gap-2 pb-1">
         {FILTERS.map((f) => (
           <Chip key={f.key} selected={filter === f.key} onClick={() => setFilter(f.key)}>
             {f.label}
